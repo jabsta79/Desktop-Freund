@@ -1,0 +1,6 @@
+{
+  "name": "DeskMii",
+  "description": "Ein gemütliches Desktop-Tamagotchi im Mii-Stil mit echtem Gesicht zum Füttern, Pflegen und Spielen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
