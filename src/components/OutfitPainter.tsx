@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eraser, ImagePlus, PaintBucket, Paintbrush, Trash2, Undo2 } from 'lucide-react';
+import {
+  Eraser,
+  ImagePlus,
+  PaintBucket,
+  Paintbrush,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { SHIRT_COLORS } from '../constants';
 import { MiiProfile } from '../types';
 
@@ -14,11 +21,11 @@ type PaintTool = 'brush' | 'eraser' | 'fill';
 
 const QUICK_COLORS = [
   '#FFFFFF',
-  '#0F172A',
-  '#EF4444',
+  '#1F2933',
+  '#E53935',
   '#F97316',
   '#FACC15',
-  '#22C55E',
+  '#16A34A',
   '#06B6D4',
   '#2563EB',
   '#8B5CF6',
@@ -29,7 +36,6 @@ const TEX_SIZE = 128;
 
 export const OutfitPainter: React.FC<OutfitPainterProps> = ({
   profile,
-  darkMode = true,
   onChange,
 }) => {
   const [target, setTarget] = useState<PaintTarget>('shirt');
@@ -47,13 +53,15 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
   const stickerInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeTexture =
-    target === 'shirt' ? profile.shirtTextureDataUrl : profile.pantsTextureDataUrl;
+    target === 'shirt'
+      ? profile.shirtTextureDataUrl
+      : profile.pantsTextureDataUrl;
   const baseFillColor =
     target === 'shirt'
-      ? (SHIRT_COLORS.find((c) => c.id === profile.shirtColor)?.primary ?? '#2B8AE2')
+      ? (SHIRT_COLORS.find((c) => c.id === profile.shirtColor)?.primary ??
+        '#2B8AE2')
       : profile.pantsColor;
 
-  // Sync offscreen painting canvas whenever target or external texture changes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -169,7 +177,12 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawingRef.current.active) return;
     const pt = getCoords(e);
-    drawSegment(drawingRef.current.lastX, drawingRef.current.lastY, pt.x, pt.y);
+    drawSegment(
+      drawingRef.current.lastX,
+      drawingRef.current.lastY,
+      pt.x,
+      pt.y
+    );
     drawingRef.current.lastX = pt.x;
     drawingRef.current.lastY = pt.y;
   };
@@ -180,7 +193,9 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
     commitCanvas();
   };
 
-  const stampPattern = (pattern: 'stripes' | 'heart' | 'star' | 'bolt' | 'checker') => {
+  const stampPattern = (
+    pattern: 'stripes' | 'heart' | 'star' | 'bolt' | 'checker'
+  ) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!ctx) return;
@@ -263,29 +278,26 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
     e.target.value = '';
   };
 
+  const wiiSubTabActive =
+    'border-[3px] border-[#006B4F] bg-gradient-to-b from-[#23CE9D] via-[#009F76] to-[#00825F] text-white shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45)]';
+  const wiiSubTabIdle =
+    'border-[3px] border-[#7E9096] bg-gradient-to-b from-[#C7D2D6] via-[#B1BFC4] to-[#9AAAB0] text-[#324147] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.55)] hover:from-[#D5DFE2] hover:to-[#A8B7BC]';
+  const wiiSilverBtn =
+    'border-[2.5px] border-[#7E9096] bg-gradient-to-b from-[#FFFFFF] via-[#F2F6F8] to-[#DCE5E8] text-[#35454B] shadow-[0_2px_0_rgba(74,94,102,0.22),inset_0_1px_0_#FFFFFF] hover:border-[#00A87D] active:translate-y-[1px]';
+
   return (
-    <div className="space-y-4">
-      {/* Target switch: Shirt vs Hose */}
+    <div className="space-y-3.5">
+      {/* Classic Wii Sub-Tab Row: Shirt vs Hose + Image Sticker */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className={`inline-flex rounded-lg p-1 ${
-            darkMode ? 'bg-[#14171D] border border-slate-800' : 'bg-slate-200/80'
-          }`}
-        >
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setTarget('shirt');
               setHistory([]);
             }}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              target === 'shirt'
-                ? darkMode
-                  ? 'bg-[#262D3B] text-white shadow-sm'
-                  : 'bg-white text-slate-900 shadow-sm'
-                : darkMode
-                  ? 'text-slate-400 hover:text-slate-100'
-                  : 'text-slate-600 hover:text-slate-900'
+            className={`rounded-[12px] px-4 py-1.5 text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              target === 'shirt' ? wiiSubTabActive : wiiSubTabIdle
             }`}
           >
             Shirt bemalen
@@ -296,14 +308,8 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
               setTarget('pants');
               setHistory([]);
             }}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              target === 'pants'
-                ? darkMode
-                  ? 'bg-[#262D3B] text-white shadow-sm'
-                  : 'bg-white text-slate-900 shadow-sm'
-                : darkMode
-                  ? 'text-slate-400 hover:text-slate-100'
-                  : 'text-slate-600 hover:text-slate-900'
+            className={`rounded-[12px] px-4 py-1.5 text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              target === 'pants' ? wiiSubTabActive : wiiSubTabIdle
             }`}
           >
             Hose bemalen
@@ -313,9 +319,9 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
         <button
           type="button"
           onClick={() => stickerInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2B8AE2] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E72C2] whitespace-nowrap shrink-0"
+          className={`inline-flex items-center gap-1.5 rounded-[12px] px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${wiiSilverBtn}`}
         >
-          <ImagePlus className="h-3.5 w-3.5" />
+          <ImagePlus className="h-3.5 w-3.5 text-[#008C68]" />
           Bild aufdrucken
         </button>
         <input
@@ -327,247 +333,198 @@ export const OutfitPainter: React.FC<OutfitPainterProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[200px_1fr]">
-        {/* Interactive Canvas Pad */}
-        <div className="flex flex-col items-center">
-          <div
-            className={`relative h-[196px] w-[196px] overflow-hidden rounded-xl border-2 shadow-inner ${
-              darkMode ? 'border-slate-600' : 'border-slate-300'
-            }`}
-            style={{ backgroundColor: baseFillColor }}
-          >
-            {/* Subtle silhouette guide so user sees where chest / center lands */}
-            <svg
-              viewBox="0 0 128 128"
-              className="pointer-events-none absolute inset-0 h-full w-full opacity-25"
-              aria-hidden="true"
-            >
-              {target === 'shirt' ? (
-                <path
-                  d="M28 10 Q64 4 100 10 Q116 54 112 114 Q64 122 16 114 Q12 54 28 10 Z"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2.5"
-                  strokeDasharray="5 4"
-                />
-              ) : (
-                <rect
-                  x="16"
-                  y="14"
-                  width="96"
-                  height="100"
-                  rx="10"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2.5"
-                  strokeDasharray="5 4"
-                />
-              )}
-            </svg>
-
-            <canvas
-              ref={canvasRef}
-              width={TEX_SIZE}
-              height={TEX_SIZE}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-              className="relative z-10 h-full w-full cursor-crosshair touch-none"
-            />
-          </div>
-          <p
-            className={`mt-1.5 text-[11px] ${
-              darkMode ? 'text-slate-400' : 'text-slate-500'
-            }`}
-          >
-            Direkt hier malen – erscheint sofort am Mii
-          </p>
-        </div>
-
-        {/* Tools & Colors */}
-        <div className="space-y-3.5">
-          {/* Tool Row */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTool('brush')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                tool === 'brush'
-                  ? darkMode
-                    ? 'border-sky-500 bg-sky-500 text-slate-950'
-                    : 'border-slate-900 bg-slate-900 text-white'
-                  : darkMode
-                    ? 'border-slate-700/80 bg-[#202530] text-slate-200 hover:border-slate-600'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-            >
-              <Paintbrush className="h-3.5 w-3.5" />
-              Pinsel
-            </button>
-            <button
-              type="button"
-              onClick={() => setTool('fill')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                tool === 'fill'
-                  ? darkMode
-                    ? 'border-sky-500 bg-sky-500 text-slate-950'
-                    : 'border-slate-900 bg-slate-900 text-white'
-                  : darkMode
-                    ? 'border-slate-700/80 bg-[#202530] text-slate-200 hover:border-slate-600'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-            >
-              <PaintBucket className="h-3.5 w-3.5" />
-              Füllen
-            </button>
-            <button
-              type="button"
-              onClick={() => setTool('eraser')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                tool === 'eraser'
-                  ? darkMode
-                    ? 'border-sky-500 bg-sky-500 text-slate-950'
-                    : 'border-slate-900 bg-slate-900 text-white'
-                  : darkMode
-                    ? 'border-slate-700/80 bg-[#202530] text-slate-200 hover:border-slate-600'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              Radierer
-            </button>
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={history.length === 0}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
-                darkMode
-                  ? 'border-slate-700/80 bg-[#202530] text-slate-200 hover:border-slate-600'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-              title="Rückgängig"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleClear}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                darkMode
-                  ? 'border-slate-700/80 bg-[#202530] text-rose-400 hover:bg-rose-950/50'
-                  : 'border-slate-200 bg-white text-rose-600 hover:bg-rose-50'
-              }`}
-              title="Bemalung löschen"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {/* Brush size */}
-          <div>
+      {/* White Wii Selection Well */}
+      <div className="rounded-[18px] border-2 border-[#BFCED3] bg-white p-4 shadow-[inset_0_2px_5px_rgba(68,88,96,0.08)]">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-[204px_1fr]">
+          {/* Interactive Canvas Pad */}
+          <div className="flex flex-col items-center">
             <div
-              className={`flex justify-between text-xs ${
-                darkMode ? 'text-slate-300' : 'text-slate-600'
-              }`}
+              className="relative h-[196px] w-[196px] overflow-hidden rounded-[16px] border-[3px] border-[#7E9096] shadow-[inset_0_2px_8px_rgba(20,36,42,0.28)]"
+              style={{ backgroundColor: baseFillColor }}
             >
-              <span>Pinselgröße</span>
-              <span className="font-mono-tabular">{brushSize}px</span>
+              <svg
+                viewBox="0 0 128 128"
+                className="pointer-events-none absolute inset-0 h-full w-full opacity-30"
+                aria-hidden="true"
+              >
+                {target === 'shirt' ? (
+                  <path
+                    d="M28 10 Q64 4 100 10 Q116 54 112 114 Q64 122 16 114 Q12 54 28 10 Z"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.5"
+                    strokeDasharray="5 4"
+                  />
+                ) : (
+                  <rect
+                    x="16"
+                    y="14"
+                    width="96"
+                    height="100"
+                    rx="10"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.5"
+                    strokeDasharray="5 4"
+                  />
+                )}
+              </svg>
+
+              <canvas
+                ref={canvasRef}
+                width={TEX_SIZE}
+                height={TEX_SIZE}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                className="relative z-10 h-full w-full cursor-crosshair touch-none"
+              />
             </div>
-            <input
-              type="range"
-              min={3}
-              max={24}
-              value={brushSize}
-              onChange={(e) => setBrushSize(Number(e.target.value))}
-              className="mt-1 w-full accent-[#2B8AE2]"
-            />
+            <p className="mt-2 text-center text-[11px] font-semibold text-[#5C6E75]">
+              Direkt hier malen – erscheint sofort am Mii
+            </p>
           </div>
 
-          {/* Color Swatches + Custom Color Picker */}
-          <div>
-            <span
-              className={`block text-xs font-semibold ${
-                darkMode ? 'text-slate-300' : 'text-slate-700'
-              }`}
-            >
-              Farbe
-            </span>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {QUICK_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    setColor(c);
-                    if (tool === 'eraser') setTool('brush');
-                  }}
-                  className={`h-6 w-6 rounded-full border transition-transform ${
-                    color === c
-                      ? darkMode
-                        ? 'scale-110 border-white ring-2 ring-sky-400'
-                        : 'scale-110 border-slate-900 ring-2 ring-[#2B8AE2]'
-                      : darkMode
-                        ? 'border-slate-600'
-                        : 'border-slate-300'
-                  }`}
-                  style={{ backgroundColor: c }}
-                  aria-label={`Farbe ${c}`}
-                />
-              ))}
-              <label
-                className={`ml-1 inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                  darkMode
-                    ? 'border-slate-700 bg-[#202530] text-slate-200'
-                    : 'border-slate-300 bg-white text-slate-700'
+          {/* Tools, Wii Color Tray & Stamps */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTool('brush')}
+                className={`inline-flex items-center gap-1.5 rounded-[11px] px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  tool === 'brush'
+                    ? 'border-[2.5px] border-[#006B4F] bg-gradient-to-b from-[#3BE5B3] via-[#0EC28F] to-[#009970] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
+                    : wiiSilverBtn
                 }`}
               >
-                <span>Frei</span>
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => {
-                    setColor(e.target.value);
-                    if (tool === 'eraser') setTool('brush');
-                  }}
-                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-                />
-              </label>
+                <Paintbrush className="h-3.5 w-3.5" />
+                Pinsel
+              </button>
+              <button
+                type="button"
+                onClick={() => setTool('fill')}
+                className={`inline-flex items-center gap-1.5 rounded-[11px] px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  tool === 'fill'
+                    ? 'border-[2.5px] border-[#006B4F] bg-gradient-to-b from-[#3BE5B3] via-[#0EC28F] to-[#009970] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
+                    : wiiSilverBtn
+                }`}
+              >
+                <PaintBucket className="h-3.5 w-3.5" />
+                Füllen
+              </button>
+              <button
+                type="button"
+                onClick={() => setTool('eraser')}
+                className={`inline-flex items-center gap-1.5 rounded-[11px] px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  tool === 'eraser'
+                    ? 'border-[2.5px] border-[#006B4F] bg-gradient-to-b from-[#3BE5B3] via-[#0EC28F] to-[#009970] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
+                    : wiiSilverBtn
+                }`}
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Radierer
+              </button>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={history.length === 0}
+                className={`inline-flex items-center gap-1 rounded-[11px] px-2.5 py-1.5 text-xs font-bold transition-all disabled:opacity-40 cursor-pointer ${wiiSilverBtn}`}
+                title="Rückgängig"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleClear}
+                className="inline-flex items-center gap-1 rounded-[11px] border-[2.5px] border-[#D89BA2] bg-gradient-to-b from-[#FFFFFF] to-[#FDECEE] px-2.5 py-1.5 text-xs font-bold text-[#C83745] shadow-[0_2px_0_rgba(160,60,72,0.16)] transition-all hover:border-[#D94B5A] cursor-pointer"
+                title="Bemalung löschen"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
-          </div>
 
-          {/* Pattern Stamps */}
-          <div>
-            <span
-              className={`block text-xs font-semibold ${
-                darkMode ? 'text-slate-300' : 'text-slate-700'
-              }`}
-            >
-              Muster &amp; Stempel
-            </span>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['stripes', 'Streifen'],
-                  ['checker', 'Karo'],
-                  ['heart', 'Herz'],
-                  ['star', 'Stern'],
-                  ['bolt', 'Blitz'],
-                ] as const
-              ).map(([pat, label]) => (
-                <button
-                  key={pat}
-                  type="button"
-                  onClick={() => stampPattern(pat)}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    darkMode
-                      ? 'border-slate-700/80 bg-[#202530] text-slate-200 hover:border-sky-500/70 hover:bg-[#282F3D]'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-[#2B8AE2] hover:bg-sky-50'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div>
+              <div className="flex justify-between text-xs font-bold text-[#46575E]">
+                <span>Pinselgröße</span>
+                <span className="font-mono-tabular text-[#008C68]">
+                  {brushSize} px
+                </span>
+              </div>
+              <input
+                type="range"
+                min={3}
+                max={24}
+                value={brushSize}
+                onChange={(e) => setBrushSize(Number(e.target.value))}
+                className="wii-slider mt-1.5 w-full"
+              />
+            </div>
+
+            <div>
+              <span className="block text-xs font-bold text-[#46575E]">
+                Farbe
+              </span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {QUICK_COLORS.map((c) => {
+                  const selected = color.toLowerCase() === c.toLowerCase();
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => {
+                        setColor(c);
+                        if (tool === 'eraser') setTool('brush');
+                      }}
+                      className={`h-7 w-9 rounded-[9px] border-[3px] transition-transform cursor-pointer ${
+                        selected
+                          ? 'scale-105 border-[#00CC96] shadow-[0_0_0_2px_rgba(0,204,150,0.3)]'
+                          : 'border-[#7E9096] hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: c }}
+                      aria-label={`Farbe ${c}`}
+                    />
+                  );
+                })}
+                <label className="ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-[9px] border-[2.5px] border-[#7E9096] bg-gradient-to-b from-white to-[#E6EEF1] px-2.5 py-1 text-[11px] font-bold text-[#3D4E54] hover:border-[#00A87D]">
+                  <span>Frei</span>
+                  <input
+                    type="color"
+                    value={color}
+                    onChange={(e) => {
+                      setColor(e.target.value);
+                      if (tool === 'eraser') setTool('brush');
+                    }}
+                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-bold text-[#46575E]">
+                Muster &amp; Stempel
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['stripes', 'Streifen'],
+                    ['checker', 'Karo'],
+                    ['heart', 'Herz'],
+                    ['star', 'Stern'],
+                    ['bolt', 'Blitz'],
+                  ] as const
+                ).map(([pat, label]) => (
+                  <button
+                    key={pat}
+                    type="button"
+                    onClick={() => stampPattern(pat)}
+                    className={`rounded-[11px] px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${wiiSilverBtn}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>

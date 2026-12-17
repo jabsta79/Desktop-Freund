@@ -169,8 +169,10 @@ public final class DeskMiiOverlayView: NSView {
         if !didMoveDuringDrag {
             // Kurzer Klick = Streicheln!
             store.pet()
-            engine.aiState = engine.feetY < engine.metrics.dockTopY - 8 ? .falling : .idle
-            engine.say("Hehe, danke! (+XP)")
+            engine.aiState = engine.feetY < engine.metrics.dockTopY - 8
+                ? .falling(chainedClimbWindowID: nil, chainedClimbSide: nil)
+                : .idle
+            engine.say("Hehe, vergelt's Gott! (+XP)")
         } else {
             engine.releaseBuddy()
         }
@@ -180,7 +182,7 @@ public final class DeskMiiOverlayView: NSView {
         let pt = convert(event.locationInWindow, from: nil)
         if engine.spongeMode {
             engine.spongeMode = false
-            engine.say("Schwamm weggepackt!")
+            engine.say("Schwamm wieder wegpackt, basst scho!")
             return
         }
         onRightClickBuddy?(pt)

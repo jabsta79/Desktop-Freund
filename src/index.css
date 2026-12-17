@@ -16,6 +16,8 @@
     background: transparent !important;
     background-color: transparent !important;
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
   }
 }
@@ -27,6 +29,91 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Classic 2006 Nintendo Wii Mii Channel horizontal pinstripe surface */
+.wii-scanlines {
+  background-color: #d9e3e6;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(116, 137, 144, 0.16) 0px,
+    rgba(116, 137, 144, 0.16) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+/* Lighter Wii porcelain scanline surface for dialogs & cards */
+.wii-porcelain-scanlines {
+  background-color: #f3f7f9;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(130, 152, 162, 0.1) 0px,
+    rgba(130, 152, 162, 0.1) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+/* Luminous Mii Channel studio preview backdrop (soft white-to-mint glow) */
+.wii-stage-bg {
+  background: radial-gradient(
+    circle at 46% 42%,
+    #ffffff 0%,
+    #f6fdfb 54%,
+    #e4f8f2 100%
+  );
+}
+
+/* Classic tactile Nintendo Wii range slider */
+.wii-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 9px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #c2cfd4 0%, #dde6e9 100%);
+  border: 1.5px solid #85979d;
+  box-shadow: inset 0 1px 2px rgba(34, 52, 58, 0.22);
+  cursor: pointer;
+}
+
+.wii-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 2.5px solid #007556;
+  background: linear-gradient(180deg, #5ef0c4 0%, #10ba89 55%, #00926b 100%);
+  box-shadow:
+    0 2px 4px rgba(24, 48, 44, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+  transition: transform 120ms ease;
+}
+
+.wii-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.wii-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 2.5px solid #007556;
+  background: linear-gradient(180deg, #5ef0c4 0%, #10ba89 55%, #00926b 100%);
+  box-shadow:
+    0 2px 4px rgba(24, 48, 44, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+}
+
+@keyframes wiiSoftFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

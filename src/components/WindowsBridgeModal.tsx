@@ -1,10 +1,12 @@
-import React from 'react';
-import { Monitor, PlugZap, Terminal, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Copy, Cpu, Monitor, PlugZap, Terminal, X } from 'lucide-react';
+import { RustBackendHealth } from '../api/rustBackend';
 import { ExternalWindowsState } from '../types';
 
 interface WindowsBridgeModalProps {
   enabled: boolean;
   bridgeState: ExternalWindowsState;
+  rustHealth?: RustBackendHealth | null;
   darkMode?: boolean;
   onToggleEnabled: (next: boolean) => void;
   onClose: () => void;
@@ -775,81 +777,109 @@ function buildOneClickBat(appUrl: string): string {
 export const WindowsBridgeModal: React.FC<WindowsBridgeModalProps> = ({
   enabled,
   bridgeState,
-  darkMode = true,
+  rustHealth,
   onToggleEnabled,
   onClose,
 }) => {
+  const [copiedRustCmd, setCopiedRustCmd] = useState(false);
   const currentUrl =
     typeof window !== 'undefined' ? window.location.href : 'http://localhost:3000';
   const detectedWinCount = bridgeState.windows?.length ?? 0;
+  const rustRunCmd = 'npm run tauri:build';
+
+  const handleCopyRustCmd = () => {
+    void navigator.clipboard?.writeText(rustRunCmd);
+    setCopiedRustCmd(true);
+    window.setTimeout(() => setCopiedRustCmd(false), 1800);
+  };
 
   return (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Direkt auf deinem Windows-Desktop starten"
     >
-      <div
-        className={`w-full max-w-xl overflow-hidden rounded-xl border shadow-2xl ${
-          darkMode
-            ? 'border-slate-700/90 bg-[#181B22] text-slate-100'
-            : 'border-slate-300 bg-[#F8FAFC] text-slate-900'
-        }`}
-      >
-        <div
-          className={`flex items-center justify-between border-b px-5 py-3.5 ${
-            darkMode
-              ? 'border-slate-800 bg-[#1F242E]'
-              : 'border-slate-200 bg-white'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            <Monitor className={`h-5 w-5 ${darkMode ? 'text-sky-400' : 'text-[#2B8AE2]'}`} />
+      <div className="wii-scanlines w-full max-w-xl overflow-hidden rounded-[24px] border-[3px] border-[#7E9096] text-[#34444A] shadow-[0_24px_60px_rgba(24,44,52,0.34)]">
+        {/* Classic Wii Channel Header */}
+        <div className="flex items-center justify-between border-b-[3px] border-[#82949A] bg-gradient-to-b from-[#FFFFFF] via-[#F0F6F8] to-[#DCE6E9] px-5 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border-[2.5px] border-[#006B4F] bg-gradient-to-b from-[#2AD3A1] via-[#00A57A] to-[#008863] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
+              <Monitor className="h-5 w-5" />
+            </div>
             <div>
-              <h2 className={`text-base font-bold ${darkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <h2 className="text-base font-bold text-[#2D3C42]">
                 Direkt auf deinem Windows-Desktop starten
               </h2>
-              <p className={`text-xs ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                100 % transparent · keine Adminrechte · Klicks gehen an echte Apps durch
+              <p className="text-xs font-medium text-[#5A6D74]">
+                Eine einzige DeskMii.exe (Rust + Tauri) · nichts extra starten
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
-              darkMode
-                ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
+            className="flex h-9 w-9 items-center justify-center rounded-[11px] border-[2.5px] border-[#7E9096] bg-gradient-to-b from-white to-[#DCE5E8] text-[#43545B] transition-all hover:border-[#00A87D] cursor-pointer"
             aria-label="Schließen"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-4 p-5 text-sm">
-          {/* Primary 1-Click Single-File Download */}
-          <div
-            className={`rounded-xl border p-4 ${
-              darkMode
-                ? 'border-sky-500/30 bg-sky-950/30'
-                : 'border-sky-200 bg-sky-50/80'
-            }`}
-          >
+        <div className="space-y-3.5 p-4 text-sm">
+          {/* Native Single-EXE Rust + Tauri Card */}
+          <div className="rounded-[18px] border-2 border-[#BFCED3] bg-white p-4 shadow-[inset_0_2px_4px_rgba(68,88,96,0.06)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#2D3C42]">
+                  <Cpu
+                    className={`h-4 w-4 ${
+                      rustHealth ? 'text-[#00A57A]' : 'text-[#008C68]'
+                    }`}
+                  />
+                  <span>1-Datei DeskMii.exe (Rust + Tauri)</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-[#5A6D74]">
+                  {rustHealth
+                    ? `Läuft nativ als ${rustHealth.engine} v${rustHealth.version} · Spielstände & Win32-Fenster laufen komplett in der EXE.`
+                    : 'Frontend, Rust-Backend und Win32-Fenstererkennung sind komplett in einer einzigen DeskMii.exe gebündelt. Per GitHub Actions wird die EXE bei jedem Push automatisch gebaut — einfach herunterladen & doppelklicken.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyRustCmd}
+                className="inline-flex items-center gap-1.5 rounded-[10px] border-2 border-[#8CA0A6] bg-gradient-to-b from-white to-[#DFE8EB] px-3 py-1.5 text-[11px] font-bold text-[#35454B] hover:border-[#00A87D] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedRustCmd ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#008C68]" />
+                    Kopiert
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Build-Befehl
+                  </>
+                )}
+              </button>
+            </div>
+            <div className="mt-2.5 rounded-[10px] border border-[#CFDCE0] bg-[#F2F7F9] px-3 py-1.5 font-mono-tabular text-[11px] font-semibold text-[#33444B]">
+              {rustRunCmd}
+            </div>
+          </div>
+
+          {/* Optional Legacy 1-Click Installer Fallback */}
+          <div className="rounded-[18px] border-2 border-[#BFCED3] bg-white p-3.5 shadow-[inset_0_2px_4px_rgba(68,88,96,0.06)]">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className={`text-sm font-bold ${darkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  DeskMii.exe Installer (1-Klick)
+                <h3 className="text-xs font-bold text-[#2D3C42]">
+                  Alternative: Schnell-Installer ohne GitHub-Build
                 </h3>
-                <p className={`mt-1 text-xs leading-relaxed ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                  Einmal starten — erstellt automatisch eine echte{' '}
-                  <strong>DeskMii.exe</strong> direkt auf deinem Desktop (ohne
-                  Konsolenfenster, 100 % transparent).
+                <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#55686F]">
+                  Lädt diese Live-URL direkt als transparentes Overlay auf deinem Desktop.
                 </p>
               </div>
               <button
@@ -860,74 +890,42 @@ export const WindowsBridgeModal: React.FC<WindowsBridgeModalProps> = ({
                     buildOneClickBat(currentUrl)
                   )
                 }
-                className={`inline-flex h-11 items-center justify-center gap-2 rounded-lg px-4 text-xs font-bold shadow-sm transition-colors whitespace-nowrap shrink-0 ${
-                  darkMode
-                    ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
-                    : 'bg-[#0F172A] text-white hover:bg-slate-800'
-                }`}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[11px] border-[2.5px] border-[#006B4F] bg-gradient-to-b from-[#2AD3A1] via-[#00A57A] to-[#008863] px-3.5 text-xs font-bold text-white shadow-[0_2px_0_rgba(0,90,66,0.22),inset_0_1px_0_rgba(255,255,255,0.5)] transition-all hover:brightness-105 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Terminal className={`h-4 w-4 ${darkMode ? 'text-slate-950' : 'text-sky-400'}`} />
-                DeskMii.exe erstellen
+                <Terminal className="h-3.5 w-3.5" />
+                Installer laden
               </button>
             </div>
-            <p
-              className={`mt-2.5 border-t pt-2 text-[11px] leading-relaxed ${
-                darkMode
-                  ? 'border-sky-500/20 text-slate-400'
-                  : 'border-sky-200/80 text-slate-600'
-              }`}
-            >
-              Falls Windows SmartScreen erscheint: auf{' '}
-              <strong>„Weitere Informationen“ → „Trotzdem ausführen“</strong> klicken.
-              Falls beim ersten Start ein Google-Anmeldefenster aufgeht, einmal einloggen —
-              danach läuft DeskMii direkt transparent auf deinem Desktop.
-            </p>
           </div>
 
-          {/* Localhost Bridge Live Status */}
-          <div
-            className={`flex items-center justify-between gap-4 rounded-xl border p-3.5 ${
-              darkMode
-                ? 'border-slate-700/80 bg-[#202530]'
-                : 'border-slate-200 bg-white'
-            }`}
-          >
+          {/* Native Window Tracking Live Status */}
+          <div className="flex items-center justify-between gap-4 rounded-[18px] border-2 border-[#BFCED3] bg-white p-3.5 shadow-[inset_0_2px_4px_rgba(68,88,96,0.06)]">
             <div className="min-w-0">
-              <div
-                className={`flex items-center gap-2 text-xs font-bold ${
-                  darkMode ? 'text-slate-100' : 'text-slate-900'
-                }`}
-              >
+              <div className="flex items-center gap-2 text-xs font-bold text-[#2D3C42]">
                 <PlugZap
                   className={`h-4 w-4 ${
-                    bridgeState.connected
-                      ? 'text-emerald-400'
-                      : darkMode
-                        ? 'text-sky-400'
-                        : 'text-[#2B8AE2]'
+                    bridgeState.connected ? 'text-[#00A57A]' : 'text-[#6A7F87]'
                   }`}
                 />
-                <span>Windows-Fenster-Brücke (127.0.0.1:47821)</span>
+                <span>Echte Windows-Fenster erkennen</span>
               </div>
-              <p className={`mt-1 truncate text-xs ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className="mt-1 truncate text-xs text-[#5A6D74]">
                 {!enabled
                   ? 'Ausgeschaltet'
                   : bridgeState.connected
                     ? `Verbunden · ${detectedWinCount} echte Fenster erkannt · Aktiv: ${
                         bridgeState.activeTitle || bridgeState.processName || 'Desktop'
                       }`
-                    : 'Wartet auf DeskMii.exe auf deinem PC...'}
+                    : 'Aktiviert sich automatisch beim Start von DeskMii.exe.'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => onToggleEnabled(!enabled)}
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`rounded-[11px] px-4 py-2 text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 enabled
-                  ? 'bg-[#2B8AE2] text-white hover:bg-[#1E72C2]'
-                  : darkMode
-                    ? 'border border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                    : 'border border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-200'
+                  ? 'border-[3px] border-[#006B4F] bg-gradient-to-b from-[#23CE9D] via-[#009F76] to-[#00825F] text-white shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45)]'
+                  : 'border-[2.5px] border-[#7E9096] bg-gradient-to-b from-white to-[#DCE5E8] text-[#35454B] hover:border-[#00A87D]'
               }`}
             >
               {enabled ? 'Aktiv' : 'Aktivieren'}
@@ -935,21 +933,12 @@ export const WindowsBridgeModal: React.FC<WindowsBridgeModalProps> = ({
           </div>
         </div>
 
-        <div
-          className={`flex items-center justify-end border-t px-5 py-3 ${
-            darkMode
-              ? 'border-slate-800 bg-[#1F242E]'
-              : 'border-slate-200 bg-white'
-          }`}
-        >
+        {/* Classic Wii Metallic Quit Footer */}
+        <div className="flex items-center justify-end border-t-[3px] border-[#82949A] bg-gradient-to-b from-[#EEF4F6] to-[#D6E1E5] px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className={`rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
-              darkMode
-                ? 'bg-slate-700 text-slate-100 hover:bg-slate-600'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
-            }`}
+            className="rounded-[12px] border-[3px] border-[#48575C] bg-gradient-to-b from-[#A8B7BC] via-[#809298] to-[#67787E] px-6 py-2 text-sm font-bold text-white shadow-[0_3px_0_rgba(40,56,62,0.25),inset_0_1.5px_0_rgba(255,255,255,0.52)] [text-shadow:0_1px_2px_rgba(24,36,40,0.82)] transition-all hover:brightness-105 active:translate-y-[1px] cursor-pointer"
           >
             Schließen
           </button>

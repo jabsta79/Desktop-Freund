@@ -20,6 +20,7 @@ import {
   MiiProfile,
   MoodState,
   NeedsState,
+  SlapstickGagId,
   ToolMode,
 } from '../types';
 import {
@@ -32,16 +33,24 @@ import {
   Particle,
 } from './miiRenderer';
 
+export interface BuddyScreenAnchor {
+  x: number;
+  feetY: number;
+  headY: number;
+}
+
 export interface DeskMiiHandle {
   feed: (foodId: FoodId) => void;
   throwBall: () => void;
   triggerShower: () => void;
   toggleSleep: () => void;
+  triggerSlapstick: (gag: SlapstickGagId) => void;
   resetBuddy: () => void;
   climbWindow: (windowId?: string) => void;
   hideBehindWindow: (windowId?: string) => void;
   descendToTaskbar: () => void;
   sayLine: (text: string, duration?: number) => void;
+  getBuddyAnchor: () => BuddyScreenAnchor;
   loadSlotState: (
     needs: NeedsState,
     progress: BuddyProgress,
@@ -68,7 +77,12 @@ interface DeskMiiCanvasProps {
   onLevelUp: (newLevel: number) => void;
   onAutoExitSponge?: () => void;
   onBuddyZIndexChange?: (zIndex: number) => void;
-  onOpenContextMenu?: (clientX: number, clientY: number, clickedBuddy: boolean) => void;
+  onOpenContextMenu?: (
+    clientX: number,
+    clientY: number,
+    clickedBuddy: boolean,
+    anchor: BuddyScreenAnchor
+  ) => void;
   onHoverInteractiveChange?: (overInteractive: boolean) => void;
   customGroundY?: number | null;
   externalCursor?: { x: number; y: number } | null;
@@ -102,6 +116,9 @@ type SurfaceMode =
   | 'floor'
   | 'climb_left'
   | 'climb_right'
+  | 'screen_wall_left'
+  | 'screen_wall_right'
+  | 'ceiling'
   | 'window_roof'
   | 'hiding_behind';
 
@@ -111,12 +128,444 @@ const DESKTOP_MII_SCALE = 0.64; // ~36% smaller for realistic desktop presence
 const FRONT_CANVAS_Z = 32;
 
 const FALL_LINES = [
-  'Upsi! Wer macht denn einfach das Fenster zu?',
-  'Whoa, kleine Vorwarnung wär nett gewesen!',
-  'Autsch... gut, dass ich weiche Schuhe anhab!',
-  'Huch! Da war der Boden plötzlich weg.',
-  'Sanfte Landung geht anders, aber ich leb noch!',
+  'Allmächd! Wer macht denn einfach des Fensterla zu?',
+  'Hoppala, a kleine Vorwarnung wär fei nett gwesn!',
+  'Autsch... guad, dass ich weiche Schuh oohob!',
+  'Allmächd na! Auf amol war der Bodn weg!',
+  'Sanfte Landung geht anders, awer basst scho — ich leb noch!',
 ];
+
+const BONK_LINES = [
+  'Allmächd! Etz haut der mir oane naus!',
+  'BONK! Mei Birn brummt wie a Bienenstock!',
+  'Hör auf, du Schlawiner, ich seh lauter Sternla!',
+  'Aua! Des quietscht ja noch in die Ohrn!',
+  'Du frecher Hund, des merk ich mir fei!',
+];
+
+const PUNCH_LINES = [
+  'POW! Wo kummt denn der Boxhandschuh her?!',
+  'Allmächd na! Etz flieg ich quer durchs Zimmer!',
+  'Himmelherrgott, bin ich a Flipperkugel oder wos?!',
+  'Boah, der hat gscheit Wumms ghabt!',
+];
+
+const ANVIL_LINES = [
+  'KLONK! Hundert Tonnen auf mei scheene Frisur!',
+  'Uff... etz bin ich platt wie a Pfannkuchn!',
+  'Allmächd! Wer schmeißt denn an Amboss runter?!',
+  'Mei Kreuz... hol mal aner an Kran!',
+];
+
+const ZAP_LINES = [
+  'BZZZT! Mei Haar steht ja zu Berg!',
+  'Allmächd, etz kribbelts bis in die Zehenspitzn!',
+  'Aua! Des is fei ka Steckdosn hier!',
+  'Bzzzt... etz brauch ich koan Monster Energy mehr!',
+];
+
+const FLING_LINES = [
+  'Huiii! Langsamer, mir werd schwindlig!',
+  'Allmächd, ich bin doch ka Flummi!',
+  'Uff, die Wand war fei härter als gedacht!',
+];
+
+interface ComicPopup {
+  x: number;
+  y: number;
+  text: string;
+  fill: string;
+  stroke: string;
+  life: number;
+  maxLife: number;
+}
+
+interface CartoonAnvil {
+  x: number;
+  y: number;
+  vy: number;
+  landed: boolean;
+  landedTimer: number;
+  bounceVx: number;
+  rotation: number;
+}
+
+interface CartoonBoxingGlove {
+  side: 'left' | 'right';
+  originX: number;
+  y: number;
+  timer: number;
+  duration: number;
+  hitDone: boolean;
+}
+
+function drawHammerCursor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  swingProgress: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Crisp comic swing down on click
+  const swingAngle =
+    swingProgress > 0
+      ? -0.35 - Math.sin(swingProgress * Math.PI) * 1.12
+      : -0.28;
+  ctx.rotate(swingAngle);
+
+  // Wooden handle
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.fillStyle = '#E09F4B';
+  ctx.strokeStyle = '#6B3E15';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.roundRect(-5, -2, 10, 44, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle handle highlight
+  ctx.fillStyle = 'rgba(255, 240, 200, 0.45)';
+  ctx.beginPath();
+  ctx.roundRect(-2.5, 2, 3, 36, 2);
+  ctx.fill();
+
+  // Squeaky red cartoon rubber mallet head
+  const headGrad = ctx.createLinearGradient(-26, -24, -26, 2);
+  headGrad.addColorStop(0, '#FF6B6B');
+  headGrad.addColorStop(0.55, '#E52E38');
+  headGrad.addColorStop(1, '#B31924');
+  ctx.fillStyle = headGrad;
+  ctx.strokeStyle = '#6E0E15';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-26, -24, 52, 26, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Yellow squeaker end caps
+  ctx.fillStyle = '#FFD93D';
+  ctx.strokeStyle = '#8A5A00';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-30, -21, 7, 20, 3);
+  ctx.roundRect(23, -21, 7, 20, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Classic glossy highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(-19, -20, 38, 6, 3);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawDizzyStars(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  topY: number,
+  time: number
+) {
+  ctx.save();
+  // Faint cartoon orbit halo
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.ellipse(cx, topY, 26, 8.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (let i = 0; i < 3; i++) {
+    const angle = time * 4.8 + (i * Math.PI * 2) / 3;
+    const sx = cx + Math.cos(angle) * 26;
+    const sy = topY + Math.sin(angle) * 8.5;
+    const depth = 0.72 + (Math.sin(angle) + 1) * 0.24;
+    const r = 6.5 * depth;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(time * 3 + i);
+    ctx.beginPath();
+    for (let p = 0; p < 10; p++) {
+      const a = (p * Math.PI) / 5 - Math.PI / 2;
+      const rad = p % 2 === 0 ? r : r * 0.46;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (p === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? '#FFE14D' : '#FFF49C';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 1.4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawCartoonAnvil(
+  ctx: CanvasRenderingContext2D,
+  anvil: CartoonAnvil
+) {
+  const alpha =
+    anvil.landed && anvil.landedTimer > 0.55
+      ? Math.max(0, 1 - (anvil.landedTimer - 0.55) / 0.55)
+      : 1;
+  if (alpha <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(anvil.x, anvil.y);
+  ctx.rotate(anvil.rotation);
+
+  const bodyGrad = ctx.createLinearGradient(0, -48, 0, 0);
+  bodyGrad.addColorStop(0, '#5A6573');
+  bodyGrad.addColorStop(0.35, '#2E3744');
+  bodyGrad.addColorStop(1, '#151A22');
+
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#0B0E14';
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+
+  // Classic Looney-Tunes anvil silhouette (origin at bottom center y=0)
+  ctx.beginPath();
+  ctx.moveTo(-40, -44); // top-left horn tip
+  ctx.lineTo(32, -44); // top-right flat deck
+  ctx.lineTo(32, -30);
+  ctx.quadraticCurveTo(18, -26, 17, -12); // waist right
+  ctx.lineTo(28, -4);
+  ctx.lineTo(28, 0);
+  ctx.lineTo(-28, 0);
+  ctx.lineTo(-28, -4);
+  ctx.lineTo(-17, -12); // waist left
+  ctx.quadraticCurveTo(-18, -28, -32, -32);
+  ctx.quadraticCurveTo(-46, -36, -40, -44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Metallic top sheen
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath();
+  ctx.roundRect(-28, -41, 54, 4.5, 2);
+  ctx.fill();
+
+  // Bold white "100t" stamp
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '900 13px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('100t', 1, -18);
+
+  ctx.restore();
+}
+
+function drawBoxingGloveProp(
+  ctx: CanvasRenderingContext2D,
+  glove: CartoonBoxingGlove,
+  targetX: number
+) {
+  const t = clamp(glove.timer / glove.duration, 0, 1);
+  // Fast punch-out (0..0.28), brief hold (0.28..0.52), springy retract (0.52..1)
+  let extend = 0;
+  if (t < 0.28) {
+    const p = t / 0.28;
+    extend = 1 - Math.pow(1 - p, 3);
+  } else if (t < 0.52) {
+    extend = 1 + Math.sin(((t - 0.28) / 0.24) * Math.PI) * 0.06;
+  } else {
+    const p = (t - 0.52) / 0.48;
+    extend = Math.max(0, 1 - p * p);
+  }
+  if (extend <= 0.02) return;
+
+  const dir = glove.side === 'left' ? 1 : -1;
+  const fullDist = Math.max(95, Math.abs(targetX - glove.originX) - 18);
+  const gloveX = glove.originX + dir * fullDist * extend;
+  const gy = glove.y;
+
+  ctx.save();
+  // Coiled cartoon spring from edge to glove cuff
+  const coils = 8;
+  const startX = glove.originX;
+  const endX = gloveX - dir * 24;
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 6.5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(startX, gy);
+  for (let i = 1; i < coils; i++) {
+    const px = startX + ((endX - startX) * i) / coils;
+    const py = gy + (i % 2 === 0 ? -12 : 12);
+    ctx.lineTo(px, py);
+  }
+  ctx.lineTo(endX, gy);
+  ctx.stroke();
+
+  // Bright silver inner highlight on spring
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  // Oversized red cartoon boxing glove
+  ctx.translate(gloveX, gy);
+  ctx.scale(dir, 1);
+
+  // White wrist cuff
+  ctx.fillStyle = '#F8FAFC';
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.roundRect(-28, -14, 14, 28, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Puffy red leather glove dome
+  const gGrad = ctx.createRadialGradient(4, -10, 4, 2, 0, 30);
+  gGrad.addColorStop(0, '#FF7575');
+  gGrad.addColorStop(0.5, '#E11D2E');
+  gGrad.addColorStop(1, '#991B1B');
+  ctx.fillStyle = gGrad;
+  ctx.strokeStyle = '#5C0B12';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(4, -2, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb bulge at bottom-front
+  ctx.beginPath();
+  ctx.ellipse(2, 16, 12, 8.5, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glossy cartoon shine
+  ctx.fillStyle = 'rgba(255,255,255,0.48)';
+  ctx.beginPath();
+  ctx.ellipse(6, -12, 9, 4.5, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawElectricZap(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  headTopY: number,
+  feetY: number,
+  time: number
+) {
+  ctx.save();
+  const seed = Math.floor(time * 28);
+  const pseudo = (n: number) => Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453 % 1;
+
+  // Main overhead jagged lightning bolt
+  const startY = Math.max(0, headTopY - 190);
+  const segs = 7;
+  const pts: { x: number; y: number }[] = [{ x: x + pseudo(1) * 18, y: startY }];
+  for (let i = 1; i < segs; i++) {
+    const frac = i / segs;
+    pts.push({
+      x: x + (i % 2 === 0 ? -1 : 1) * (10 + Math.abs(pseudo(i + 2)) * 18),
+      y: startY + (headTopY + 12 - startY) * frac,
+    });
+  }
+  pts.push({ x, y: headTopY + 18 });
+
+  // Outer cyan glow stroke
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.lineWidth = 9;
+  ctx.lineJoin = 'miter';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.stroke();
+
+  // Inner bright yellow-white core
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Crackling static arcs dancing around the Mii's body
+  const midY = (headTopY + feetY) * 0.52;
+  for (let k = 0; k < 4; k++) {
+    const a = time * 14 + k * 1.6;
+    const rx = 28 + Math.abs(pseudo(k + 11)) * 12;
+    const ry = (feetY - headTopY) * 0.34;
+    const ax = x + Math.cos(a) * rx;
+    const ay = midY + Math.sin(a) * ry;
+    const bx = x + Math.cos(a + 0.9) * rx;
+    const by = midY + Math.sin(a + 0.9) * ry;
+    const mx = (ax + bx) * 0.5 + pseudo(k + 21) * 18;
+    const my = (ay + by) * 0.5 + pseudo(k + 31) * 18;
+
+    ctx.strokeStyle = k % 2 === 0 ? '#38BDF8' : '#FDE047';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(mx, my);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawComicPopups(ctx: CanvasRenderingContext2D, popups: ComicPopup[]) {
+  for (const pop of popups) {
+    const progress = 1 - pop.life / pop.maxLife;
+    const popScale =
+      progress < 0.16
+        ? 0.45 + (progress / 0.16) * 0.68
+        : progress < 0.3
+          ? 1.13 - ((progress - 0.16) / 0.14) * 0.13
+          : 1;
+    const alpha = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(pop.x, pop.y);
+    ctx.scale(popScale, popScale);
+
+    // Classic comic spiky starburst
+    const spikes = 12;
+    const outerR = 32;
+    const innerR = 21;
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const a = (i * Math.PI) / spikes;
+      const r = i % 2 === 0 ? outerR : innerR;
+      const px = Math.cos(a) * r * 1.28;
+      const py = Math.sin(a) * r * 0.76;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = pop.fill;
+    ctx.strokeStyle = pop.stroke;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '900 14px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeText(pop.text, 0, 1);
+    ctx.fillStyle = pop.stroke;
+    ctx.fillText(pop.text, 0, 1);
+    ctx.restore();
+  }
+}
 
 function pickRandom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -244,8 +693,20 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
       lastWinY: 0,
       climbPhase: 0,
       climbSoundTimer: 0,
+      climbDir: -1 as -1 | 1,
+      climbTargetY: 140,
+      climbHoldTimer: 0,
+      climbStepCycle: 0,
+      climbJumpActive: false,
+      climbJumpRetries: 0,
+      mantleProgress: 0,
+      mantleStartX: 0,
+      mantleStartY: 0,
+      ignoredDropWindowId: null as string | null,
+      ignoredDropTimer: 0,
       pendingClimbWindowId: null as string | null,
       pendingClimbSide: 'left' as 'left' | 'right',
+      pendingScreenWallSide: null as 'left' | 'right' | null,
       pendingHideWindowId: null as string | null,
       pendingHideSide: 'right' as 'left' | 'right',
 
@@ -274,6 +735,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         | 'chase_ball'
         | 'approach_climb'
         | 'approach_climb_from_roof'
+        | 'approach_screen_wall'
         | 'approach_hide',
       aiTimer: 2.5,
       isSleeping: initialSleeping,
@@ -327,9 +789,20 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
       ballCombo: 0,
       showerTimer: 0,
 
+      // Kick-the-Buddy cartoon slapstick state
+      ragdollTimer: 0,
+      ragdollAngle: 0,
+      ragdollSpin: 0,
+      dizzyTimer: 0,
+      zapTimer: 0,
+      hammerSwing: 0,
+      anvil: null as CartoonAnvil | null,
+      boxingGlove: null as CartoonBoxingGlove | null,
+      comicPopups: [] as ComicPopup[],
+
       // Speech & particles
-      speechText: null as string | null,
-      speechTimer: 0,
+      speechText: pickRandom(SPEECH_LINES.greeting) as string | null,
+      speechTimer: 4.5,
       particles: [] as Particle[],
 
       // Needs & progression
@@ -499,7 +972,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         s.progress.xp -= req;
         s.progress.level += 1;
         req = xpRequiredForLevel(s.progress.level);
-        s.speechText = `Level ${s.progress.level}! Läuft bei uns!`;
+        s.speechText = `Level ${s.progress.level}! Allmächd, des laaft fei bei uns!`;
         s.speechTimer = 3.5;
         spawnParticles(
           s.x,
@@ -522,7 +995,15 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
       if (s.isPickedUp) return 'picked_up';
       if (s.isSleeping) return 'sleeping';
       if (s.surface === 'hiding_behind') return 'hiding';
-      if (s.surface === 'climb_left' || s.surface === 'climb_right') return 'climbing';
+      if (
+        s.surface === 'climb_left' ||
+        s.surface === 'climb_right' ||
+        s.surface === 'screen_wall_left' ||
+        s.surface === 'screen_wall_right' ||
+        s.surface === 'ceiling'
+      ) {
+        return 'climbing';
+      }
       if (s.ball) return 'playing';
       if (s.energizedTimer > 0) return 'energized';
       if (activeActivity === 'video') return 'watching_video';
@@ -553,15 +1034,25 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         isClimbingOrPerched:
           s.surface === 'climb_left' ||
           s.surface === 'climb_right' ||
+          s.surface === 'screen_wall_left' ||
+          s.surface === 'screen_wall_right' ||
+          s.surface === 'ceiling' ||
           s.surface === 'window_roof',
         isHidingBehindWindow: s.surface === 'hiding_behind',
       });
     };
 
-    const detachToFloor = (jumpVy = -110) => {
+    const detachToFloor = (jumpVy = -110, preservePendingClimb = false) => {
       const s = simRef.current;
       s.surface = 'floor';
       s.attachedWindowId = null;
+      s.mantleProgress = 0;
+      s.climbHoldTimer = 0;
+      if (!preservePendingClimb) {
+        s.climbJumpActive = false;
+        s.climbJumpRetries = 0;
+        s.pendingScreenWallSide = null;
+      }
       s.peekProgress = 0;
       s.occlusionShadow = 0;
       s.fallHangTimer = 0;
@@ -573,10 +1064,93 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
       syncCanvasZIndex(FRONT_CANVAS_Z);
     };
 
+    const spawnComicPopup = (
+      x: number,
+      y: number,
+      text: string,
+      fill = '#FFE14D',
+      stroke = '#B91C1C'
+    ) => {
+      const s = simRef.current;
+      if (s.comicPopups.length > 8) s.comicPopups.shift();
+      s.comicPopups.push({
+        x: clamp(x, 54, s.width - 54),
+        y: clamp(y, 50, s.height - 50),
+        text,
+        fill,
+        stroke,
+        life: 0.95,
+        maxLife: 0.95,
+      });
+    };
+
+    const launchBuddyRagdoll = (
+      vx: number,
+      vy: number,
+      spin: number,
+      dizzySec: number,
+      squashX = 1.48,
+      squashY = 0.52
+    ) => {
+      const s = simRef.current;
+      s.isSleeping = false;
+      s.isPickedUp = false;
+      s.food = null;
+      if (s.surface !== 'floor') {
+        detachToFloor(vy);
+      } else {
+        s.vy = vy;
+      }
+      s.vx = vx;
+      s.ragdollTimer = Math.max(s.ragdollTimer, 1.35);
+      s.ragdollSpin = spin;
+      s.dizzyTimer = Math.max(s.dizzyTimer, dizzySec);
+      s.squashX = squashX;
+      s.squashY = squashY;
+      s.hasBounced = false;
+      s.isFallingFromWindow = true;
+      s.fallStartY = Math.min(s.y, s.groundY - 140);
+      s.aiState = 'idle';
+      s.aiTimer = 2.6;
+      s.needs.happiness = clamp(s.needs.happiness - 3, 12, 100);
+    };
+
+    const bonkBuddyWithHammer = (clickX: number, clickY: number) => {
+      const s = simRef.current;
+      const dir = clickX <= s.x ? 1 : -1;
+      const launchVx = dir * (420 + Math.random() * 220);
+      const launchVy = -(420 + Math.random() * 160);
+      const spin = dir * (9 + Math.random() * 6);
+      launchBuddyRagdoll(launchVx, launchVy, spin, 3.2, 1.62, 0.42);
+      spawnComicPopup(
+        s.x + (Math.random() - 0.5) * 24,
+        s.y - 102,
+        'BONK!',
+        '#FFE14D',
+        '#DC2626'
+      );
+      spawnParticles(
+        clickX,
+        clickY,
+        14,
+        'sparkle',
+        ['#FACC15', '#FB923C', '#FFFFFF', '#EF4444'],
+        165
+      );
+      maybeSay(BONK_LINES, 0.95, 3.0);
+      emitHudNow();
+    };
+
     const triggerWindowFall = (prevZLayer: number, initialVx = 0) => {
       const s = simRef.current;
       s.surface = 'floor';
       s.attachedWindowId = null;
+      s.mantleProgress = 0;
+      s.climbHoldTimer = 0;
+      s.climbJumpActive = false;
+      s.climbJumpRetries = 0;
+      s.pendingClimbWindowId = null;
+      s.pendingScreenWallSide = null;
       s.peekProgress = 0;
       s.occlusionShadow = 0;
       s.fallStartY = s.y;
@@ -677,10 +1251,10 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         s.eatTickTimer = 0;
         s.aiState = 'eat';
         if (def.isBadFood) {
-          s.speechText = 'Ohje, trockenes Knäckebrot...';
+          s.speechText = 'Ohje, staubtrockens Knäckebrod...';
           s.speechTimer = 2.6;
         } else if (foodId === 'white_monster') {
-          s.speechText = 'JAWOLL, Weißes Monster!';
+          s.speechText = 'JAWOLL, a Weißes Monster! Basst scho!';
           s.speechTimer = 2.6;
         }
         emitHudNow();
@@ -741,39 +1315,133 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         maybeSay(s.isSleeping ? SPEECH_LINES.sleep : SPEECH_LINES.wake, 0.8, 3.2);
         emitHudNow();
       },
-      climbWindow(windowId?: string) {
+      triggerSlapstick(gag: SlapstickGagId) {
         const s = simRef.current;
-        const climbable = propsRef.current.windows.filter((w) =>
-          isClimbableWindow(w, s.width, s.groundY)
-        );
-        const win = windowId
-          ? climbable.find((w) => w.id === windowId)
-          : climbable.sort((a, b) => b.zIndex - a.zIndex)[0];
-        if (!win) {
+        if (s.isSleeping) s.isSleeping = false;
+        if (s.surface === 'hiding_behind') detachToFloor(-80);
+
+        if (gag === 'boxing_glove') {
+          const fromLeft = s.x <= s.width * 0.55;
+          const side: 'left' | 'right' = fromLeft ? 'left' : 'right';
+          s.boxingGlove = {
+            side,
+            originX: side === 'left' ? -10 : s.width + 10,
+            y: clamp(s.y - 68, 70, s.groundY - 40),
+            timer: 0,
+            duration: 0.72,
+            hitDone: false,
+          };
+          s.facing = side === 'left' ? -1 : 1;
           emitHudNow();
           return;
         }
+
+        if (gag === 'anvil') {
+          s.anvil = {
+            x: clamp(s.x, 54, s.width - 54),
+            y: -60,
+            vy: 260,
+            landed: false,
+            landedTimer: 0,
+            bounceVx: 0,
+            rotation: 0,
+          };
+          s.speechText = 'Äh... warum wirds auf amol so dunkel?!';
+          s.speechTimer = 1.1;
+          emitHudNow();
+          return;
+        }
+
+        if (gag === 'zap') {
+          if (s.surface !== 'floor') detachToFloor(-140);
+          s.zapTimer = 1.15;
+          s.dizzyTimer = Math.max(s.dizzyTimer, 3.4);
+          s.squashX = 0.84;
+          s.squashY = 1.22;
+          s.needs.happiness = clamp(s.needs.happiness - 3, 12, 100);
+          s.aiState = 'idle';
+          s.aiTimer = 2.6;
+          spawnComicPopup(s.x, s.y - 122, 'BZZZT!', '#E0F2FE', '#0284C7');
+          spawnParticles(
+            s.x,
+            s.y - 70,
+            18,
+            'sparkle',
+            ['#38BDF8', '#FEF08A', '#FFFFFF'],
+            175
+          );
+          spawnParticles(
+            s.x,
+            s.y - 88,
+            8,
+            'dust',
+            ['#CBD5E1', '#94A3B8', '#E2E8F0'],
+            65
+          );
+          maybeSay(ZAP_LINES, 0.98, 3.2);
+          emitHudNow();
+        }
+      },
+      climbWindow(windowId?: string) {
+        const s = simRef.current;
         if (s.isSleeping) s.isSleeping = false;
-        if (s.surface !== 'floor') {
-          detachToFloor(-60);
-          s.y = s.groundY;
-        }
         s.pendingHideWindowId = null;
-        s.pendingClimbWindowId = win.id;
-        const leftReachable = win.x >= 18;
-        const rightReachable = win.x + win.width <= s.width - 18;
-        if (leftReachable && !rightReachable) {
-          s.pendingClimbSide = 'left';
-        } else if (rightReachable && !leftReachable) {
-          s.pendingClimbSide = 'right';
-        } else {
-          s.pendingClimbSide =
-            Math.abs(s.x - win.x) <= Math.abs(s.x - (win.x + win.width))
-              ? 'left'
-              : 'right';
+        s.climbJumpRetries = 0;
+        s.climbDir = -1;
+
+        const climbable = propsRef.current.windows.filter((w) =>
+          isClimbableWindow(w, s.width, s.groundY)
+        );
+        const targetWin = windowId
+          ? climbable.find((w) => w.id === windowId)
+          : climbable
+              .filter((w) => w.id !== s.attachedWindowId)
+              .sort((a, b) => b.zIndex - a.zIndex)[0] ??
+            climbable.sort((a, b) => b.zIndex - a.zIndex)[0];
+
+        if (!targetWin) {
+          // No open windows: climb the nearest screen wall smoothly!
+          const side: 'left' | 'right' = s.x <= s.width * 0.5 ? 'left' : 'right';
+          if (s.surface !== 'floor') {
+            detachToFloor(-110, true);
+          }
+          s.pendingClimbWindowId = null;
+          s.pendingScreenWallSide = side;
+          s.aiState = 'approach_screen_wall';
+          s.aiTimer = 10;
+          maybeSay(['Etzala geht’s nauf an Bildschirmrand!'], 0.85, 2.8);
+          emitHudNow();
+          return;
         }
-        s.aiState = 'approach_climb';
-        s.aiTimer = 8;
+
+        const leftReachable = targetWin.x >= 18;
+        const rightReachable = targetWin.x + targetWin.width <= s.width - 18;
+        const chosenSide: 'left' | 'right' =
+          leftReachable && !rightReachable
+            ? 'left'
+            : rightReachable && !leftReachable
+              ? 'right'
+              : Math.abs(s.x - targetWin.x) <=
+                  Math.abs(s.x - (targetWin.x + targetWin.width))
+                ? 'left'
+                : 'right';
+
+        s.pendingScreenWallSide = null;
+        s.pendingClimbWindowId = targetWin.id;
+        s.pendingClimbSide = chosenSide;
+
+        // ZERO teleport: if already perched on another window, route from roof!
+        if (s.surface === 'window_roof' && s.attachedWindowId !== targetWin.id) {
+          s.aiState = 'approach_climb_from_roof';
+          s.aiTimer = 10;
+        } else if (s.surface !== 'floor') {
+          detachToFloor(-95, true);
+          s.aiState = 'approach_climb';
+          s.aiTimer = 10;
+        } else {
+          s.aiState = 'approach_climb';
+          s.aiTimer = 10;
+        }
         emitHudNow();
       },
       hideBehindWindow(windowId?: string) {
@@ -801,6 +1469,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
           s.y = s.groundY;
         }
         s.pendingClimbWindowId = null;
+        s.pendingScreenWallSide = null;
         s.pendingHideWindowId = win.id;
         const leftSpace = win.x;
         const rightSpace = s.width - (win.x + win.width);
@@ -814,6 +1483,44 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         if (s.surface === 'hiding_behind') {
           s.hidePhase = 'exiting';
           s.hidePhaseTimer = 0.5;
+        } else if (
+          s.surface === 'screen_wall_left' ||
+          s.surface === 'screen_wall_right'
+        ) {
+          // Controlled climb-down along the screen wall!
+          s.climbDir = 1;
+          s.climbHoldTimer = 0;
+          s.climbTargetY = s.groundY;
+        } else if (s.surface === 'climb_left' || s.surface === 'climb_right') {
+          s.climbDir = 1;
+          s.mantleProgress = 0;
+          s.climbHoldTimer = 0;
+        } else if (s.surface === 'window_roof' && s.attachedWindowId) {
+          const win = propsRef.current.windows.find(
+            (w) => w.id === s.attachedWindowId && w.isOpen
+          );
+          if (win) {
+            const leftOk = win.x >= 18;
+            const rightOk = win.x + win.width <= s.width - 18;
+            const side: 'left' | 'right' =
+              leftOk && !rightOk
+                ? 'left'
+                : rightOk && !leftOk
+                  ? 'right'
+                  : Math.abs(s.x - win.x) <= Math.abs(s.x - (win.x + win.width))
+                    ? 'left'
+                    : 'right';
+            s.surface = side === 'left' ? 'climb_left' : 'climb_right';
+            s.x = side === 'left' ? win.x - 11 : win.x + win.width + 11;
+            s.y = win.y + 8;
+            s.facing = side === 'left' ? 1 : -1;
+            s.climbDir = 1;
+            s.mantleProgress = 0;
+            s.climbHoldTimer = 0;
+            s.aiState = 'idle';
+          } else {
+            detachToFloor(-110);
+          }
         } else if (s.surface !== 'floor') {
           detachToFloor(-110);
           s.vx = (s.facing || 1) * 65;
@@ -835,7 +1542,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         s.neglectedSeconds = 0;
         s.hasTriggeredNeglected = false;
         s.waveTimer = 1.6;
-        s.speechText = 'Bin wieder da! Hast du vielleicht nen Snack?';
+        s.speechText = 'Servus, bin wieder do! Host vielleicht a kleins Brotzeitla?';
         s.speechTimer = 3.2;
         emitHudNow();
       },
@@ -843,6 +1550,21 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         simRef.current.speechText = text;
         simRef.current.speechTimer = duration;
         emitHudNow();
+      },
+      getBuddyAnchor() {
+        const s = simRef.current;
+        const rect = canvasRef.current?.getBoundingClientRect();
+        const bh = propsRef.current.profile.bodyHeight ?? 1;
+        const seatedOffset =
+          s.surface === 'window_roof' || (s.surface === 'floor' && s.aiState === 'sit')
+            ? 22 * bh
+            : 0;
+        const headOffset = (152 * bh - seatedOffset) * DESKTOP_MII_SCALE;
+        return {
+          x: (rect?.left ?? 0) + s.x,
+          feetY: (rect?.top ?? 0) + s.y,
+          headY: (rect?.top ?? 0) + s.y - headOffset,
+        };
       },
       loadSlotState(needs, progress, isSleeping) {
         const s = simRef.current;
@@ -1017,21 +1739,47 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         const pt = getCanvasPoint(e);
         const hitBuddy = isHitBuddy(pt.x, pt.y);
 
-        // Right-clicking directly on the Mii ALWAYS opens the Mii Context Menu!
+        const computeBuddyAnchor = (): BuddyScreenAnchor => {
+          const s = simRef.current;
+          const rect = canvas.getBoundingClientRect();
+          const bh = propsRef.current.profile.bodyHeight ?? 1;
+          const seatedOffset =
+            s.surface === 'window_roof' || (s.surface === 'floor' && s.aiState === 'sit')
+              ? 22 * bh
+              : 0;
+          const headOffset = (152 * bh - seatedOffset) * DESKTOP_MII_SCALE;
+          return {
+            x: rect.left + s.x,
+            feetY: rect.top + s.y,
+            headY: rect.top + s.y - headOffset,
+          };
+        };
+
+        // Right-clicking directly on the Mii ALWAYS opens the radial Mii Menu right around him!
         if (hitBuddy) {
           e.preventDefault();
-          propsRef.current.onOpenContextMenu?.(e.clientX, e.clientY, true);
+          propsRef.current.onOpenContextMenu?.(
+            e.clientX,
+            e.clientY,
+            true,
+            computeBuddyAnchor()
+          );
           return;
         }
 
-        // Fallback: right-clicking empty desktop wallpaper / widget room also opens the menu
+        // Fallback: right-clicking empty desktop wallpaper / widget room also opens the menu around the Mii
         if (
           !targetEl ||
           targetEl === canvas ||
           !targetEl.closest('[data-ui-interactive="true"]')
         ) {
           e.preventDefault();
-          propsRef.current.onOpenContextMenu?.(e.clientX, e.clientY, false);
+          propsRef.current.onOpenContextMenu?.(
+            e.clientX,
+            e.clientY,
+            false,
+            computeBuddyAnchor()
+          );
         }
       };
 
@@ -1102,6 +1850,27 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             emitHudNow();
             return;
           }
+        }
+
+        if (tm === 'HAMMER' && gs === 'PLAYING') {
+          s.hammerSwing = 1;
+          // Generous playful hit check around the Mii
+          const hitDirect =
+            isHitBuddy(pt.x, pt.y) ||
+            Math.hypot(pt.x - s.x, pt.y - (s.y - 68)) <= 76;
+          if (hitDirect) {
+            bonkBuddyWithHammer(pt.x, pt.y);
+          } else {
+            spawnParticles(
+              pt.x,
+              pt.y,
+              6,
+              'dust',
+              ['#E2E8F0', '#FDE047'],
+              75
+            );
+          }
+          return;
         }
 
         if (tm === 'SPONGE' && gs === 'PLAYING') {
@@ -1198,6 +1967,8 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
           const sortedWins = [...wins]
             .filter((w) => isClimbableWindow(w, s.width, s.groundY))
             .sort((a, b) => b.zIndex - a.zIndex);
+
+          // 1) Drop directly onto a window top titlebar -> sit on roof
           for (const win of sortedWins) {
             if (
               s.x >= win.x + 14 &&
@@ -1220,12 +1991,78 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
               return;
             }
           }
+
+          // 2) Drop near a window's LEFT or RIGHT vertical border -> grab wall & climb!
+          for (const win of sortedWins) {
+            const withinY =
+              s.y >= win.y + 8 && s.y <= Math.min(s.groundY, win.y + win.height + 16);
+            if (!withinY) continue;
+            const leftEdgeX = win.x - 11;
+            const rightEdgeX = win.x + win.width + 11;
+            const nearLeft = win.x >= 14 && Math.abs(s.x - leftEdgeX) <= 34;
+            const nearRight =
+              win.x + win.width <= s.width - 14 && Math.abs(s.x - rightEdgeX) <= 34;
+            if (nearLeft || nearRight) {
+              const side: 'left' | 'right' =
+                nearLeft && (!nearRight || Math.abs(s.x - leftEdgeX) <= Math.abs(s.x - rightEdgeX))
+                  ? 'left'
+                  : 'right';
+              s.surface = side === 'left' ? 'climb_left' : 'climb_right';
+              s.attachedWindowId = win.id;
+              s.lastAttachedZIndex = win.zIndex;
+              s.lastWinX = win.x;
+              s.lastWinY = win.y;
+              s.x = side === 'left' ? leftEdgeX : rightEdgeX;
+              s.y = clamp(s.y, win.y + 6, Math.min(s.groundY, win.y + win.height));
+              s.facing = side === 'left' ? 1 : -1;
+              s.climbDir = -1;
+              s.climbHoldTimer = 0.12;
+              s.mantleProgress = 0;
+              s.vx = 0;
+              s.vy = 0;
+              s.squashX = 0.9;
+              s.squashY = 1.12;
+              s.aiState = 'idle';
+              syncCanvasZIndex(FRONT_CANVAS_Z);
+              maybeSay(['Hob die Kantn!', 'Etz kletter ich nauf!'], 0.7, 2.4);
+              return;
+            }
+          }
+
+          // 3) Drop near LEFT or RIGHT screen edge -> grab screen wall & climb!
+          if (s.y < s.groundY - 18 && (s.x <= 48 || s.x >= s.width - 48)) {
+            const isLeftWall = s.x <= 48;
+            s.surface = isLeftWall ? 'screen_wall_left' : 'screen_wall_right';
+            s.attachedWindowId = null;
+            s.x = isLeftWall ? 16 : s.width - 16;
+            s.facing = isLeftWall ? -1 : 1;
+            s.climbDir = -1;
+            s.climbTargetY = clamp(Math.min(s.y - 110, 115), 88, s.groundY - 80);
+            s.climbHoldTimer = 0.14;
+            s.vx = 0;
+            s.vy = 0;
+            s.squashX = 0.9;
+            s.squashY = 1.12;
+            s.aiState = 'idle';
+            syncCanvasZIndex(FRONT_CANVAS_Z);
+            maybeSay(['Gscheit festghaldn am Rand!'], 0.75, 2.4);
+            return;
+          }
+
           s.fallStartY = s.y;
           s.hasBounced = false;
           s.isFallingFromWindow = s.y < s.groundY - 90;
           s.fallZLayer = null;
-          s.vx = clamp(s.dragVelX * 0.55, -340, 340);
-          s.vy = -80;
+          if (Math.abs(s.dragVelX) > 440) {
+            const flingVx = clamp(s.dragVelX * 0.85, -860, 860);
+            const dir = Math.sign(flingVx) || 1;
+            launchBuddyRagdoll(flingVx, -260, dir * 10, 2.5, 1.24, 0.8);
+            spawnComicPopup(s.x, s.y - 96, 'WUUSCH!', '#FEF08A', '#EA580C');
+            maybeSay(FLING_LINES, 0.85, 2.8);
+          } else {
+            s.vx = clamp(s.dragVelX * 0.55, -340, 340);
+            s.vy = -80;
+          }
           return;
         }
 
@@ -1237,7 +2074,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             s.needs.happiness = clamp(s.needs.happiness + 11, 0, 100);
             addXpAndCoins(7, 0);
             maybeSay(
-              ['Erwischt! Aber gutes Versteck, oder?', 'Haha, du hast mich gefunden!'],
+              ['Erwischt! Awer a guads Versteck, gell?', 'Haha, du host mich fei gfundn!'],
               0.85,
               3.0
             );
@@ -1261,7 +2098,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
 
           if (s.isSleeping && gs === 'PLAYING') {
             maybeSay(
-              ['Zzz... nur noch fünf Minütchen...', 'Ich lad grad kurz den Akku...'],
+              ['Zzz... bloß noch fünf Minütla...', 'Ich lad fei grad kurz mein Akku...'],
               0.75,
               2.6
             );
@@ -1407,15 +2244,10 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
               if (s.surface === 'hiding_behind') {
                 detachToFloor(-70);
               }
-              // Immediately settle into consistent working animation (stop wandering/approaching)
-              if (
-                s.aiState === 'walk' ||
-                s.aiState === 'approach_climb' ||
-                s.aiState === 'approach_climb_from_roof' ||
-                s.aiState === 'approach_hide'
-              ) {
+              // Priority 1: NEVER cancel active climbing or climb-approach when activity starts;
+              // only settle casual wandering or hiding so climbing finishes first!
+              if (s.aiState === 'walk' || s.aiState === 'approach_hide') {
                 s.aiState = s.surface === 'window_roof' ? 'sit' : 'idle';
-                s.pendingClimbWindowId = null;
                 s.pendingHideWindowId = null;
               }
               if (activeActivity === 'video') {
@@ -1431,6 +2263,10 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
           }
 
           s.windowHopCooldown = Math.max(0, s.windowHopCooldown - dt);
+          if (s.ignoredDropTimer > 0) {
+            s.ignoredDropTimer = Math.max(0, s.ignoredDropTimer - dt);
+            if (s.ignoredDropTimer <= 0) s.ignoredDropWindowId = null;
+          }
 
           // Activity ambient particles & MONEY EARNING (4 $/Tick while active, 1 $/15s while idle!)
           const isActivelyEarning =
@@ -1440,6 +2276,9 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             !s.food &&
             s.surface !== 'climb_left' &&
             s.surface !== 'climb_right' &&
+            s.surface !== 'screen_wall_left' &&
+            s.surface !== 'screen_wall_right' &&
+            s.surface !== 'ceiling' &&
             s.surface !== 'hiding_behind' &&
             activeActivity !== 'none';
 
@@ -1831,13 +2670,18 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
               : null;
 
             // Detach cleanly if attached window closed, minimized, or became fullscreen/maximized!
+            const isWindowSurface =
+              s.surface === 'window_roof' ||
+              s.surface === 'climb_left' ||
+              s.surface === 'climb_right' ||
+              s.surface === 'hiding_behind';
             const attachedStillValid =
               attachedWin &&
               (s.surface === 'hiding_behind'
                 ? isHideableWindow(attachedWin, s.width, s.groundY)
                 : isClimbableWindow(attachedWin, s.width, s.groundY));
 
-            if (s.surface !== 'floor' && !attachedStillValid) {
+            if (isWindowSurface && !attachedStillValid) {
               if (
                 s.surface === 'window_roof' ||
                 s.surface === 'climb_left' ||
@@ -1871,7 +2715,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
               if (Math.hypot(dwx, dwy) > 48) {
                 detachToFloor(-125);
                 s.vx = clamp(-dwx * 3.5, -180, 180);
-                maybeSay(['Huch! Mein Versteck haut ab!'], 0.75, 2.8);
+                maybeSay(['Allmächd! Mei Versteck haut ab!'], 0.75, 2.8);
               } else {
                 // Track window translation 1:1 so he never lags behind a moving window
                 s.x += dwx;
@@ -1900,8 +2744,6 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                 }
 
                 // Exact polished anchor coordinates relative to the real Windows window border:
-                // - hiddenInsideX: fully tucked behind destination-out mask
-                // - peekEdgeX: shoulder stays tucked behind border while head & gripping hand clearly lean out!
                 const hiddenInsideX = borderX - outDir * 38;
                 const peekEdgeX =
                   borderX +
@@ -1965,38 +2807,207 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                 }
               }
             } else if (
+              s.surface === 'screen_wall_left' ||
+              s.surface === 'screen_wall_right'
+            ) {
+              // PRIORITY 1: Screen-Edge Wall Climbing (works everywhere, even with zero windows open!)
+              syncCanvasZIndex(FRONT_CANVAS_Z);
+              s.occlusionShadow = Math.max(0, s.occlusionShadow - dt * 4);
+              const isLeft = s.surface === 'screen_wall_left';
+              s.x = isLeft ? 16 : s.width - 16;
+              s.facing = isLeft ? -1 : 1;
+
+              if (s.climbHoldTimer > 0) {
+                s.climbHoldTimer -= dt;
+                if (s.climbHoldTimer <= 0) {
+                  // After brief vantage-point cling on screen wall:
+                  // near top -> crawl ceiling, climb down, or push off wall!
+                  if (s.y <= 104 && Math.random() < 0.45) {
+                    s.surface = 'ceiling';
+                    s.y = 86;
+                    s.facing = isLeft ? 1 : -1;
+                    s.aiTimer = 3.2 + Math.random() * 3.2;
+                  } else if (Math.random() < 0.65) {
+                    s.climbDir = 1;
+                    s.climbTargetY = s.groundY;
+                  } else {
+                    const kickDir = isLeft ? 1 : -1;
+                    detachToFloor(-190);
+                    s.vx = kickDir * (145 + Math.random() * 55);
+                    s.facing = kickDir;
+                    s.aiState = 'idle';
+                    s.aiTimer = 3.5;
+                  }
+                }
+              } else {
+                // Authentic pull-step climbing rhythm (micro-surge per pull + brief grip settle)
+                s.climbStepCycle += dt * 7.5 * speedBoost;
+                const pullFactor = 0.56 + 0.44 * Math.max(0, Math.sin(s.climbStepCycle));
+                const baseSpeed = s.climbDir === -1 ? 98 : 112;
+                const stepY = baseSpeed * pullFactor * speedBoost * dt;
+                s.y += s.climbDir * stepY;
+                s.climbPhase += stepY * 0.16 * (s.climbDir === -1 ? 1 : -1);
+
+                if (s.climbDir === -1 && s.y <= s.climbTargetY) {
+                  s.y = Math.max(88, s.climbTargetY);
+                  s.climbHoldTimer = 1.6 + Math.random() * 1.8;
+                  maybeSay(['Fei a scheene Aussicht vo do!', 'Fast wie Spider-Mii, gell?'], 0.65, 2.8);
+                } else if (s.climbDir === 1 && s.y >= s.groundY - 4) {
+                  // Clean controlled step back onto taskbar/floor!
+                  s.surface = 'floor';
+                  s.y = s.groundY;
+                  s.x = isLeft ? 34 : s.width - 34;
+                  s.facing = isLeft ? 1 : -1;
+                  s.vx = 0;
+                  s.vy = 0;
+                  s.squashX = 1.12;
+                  s.squashY = 0.89;
+                  s.aiState = 'idle';
+                  s.aiTimer = 3.2 + Math.random() * 2.5;
+                }
+              }
+            } else if (s.surface === 'ceiling') {
+              // Top-edge horizontal crawl along screen ceiling
+              syncCanvasZIndex(FRONT_CANVAS_Z);
+              s.y = 86;
+              s.aiTimer -= dt;
+              s.climbStepCycle += dt * 6.8 * speedBoost;
+              const pullFactor = 0.6 + 0.4 * Math.max(0, Math.sin(s.climbStepCycle));
+              const stepX = 84 * pullFactor * speedBoost * dt;
+              s.x += s.facing * stepX;
+              s.climbPhase += stepX * 0.15;
+
+              if (s.x <= 18) {
+                s.x = 16;
+                s.surface = 'screen_wall_left';
+                s.facing = -1;
+                s.climbDir = 1;
+                s.climbTargetY = s.groundY;
+                s.climbHoldTimer = 0.25;
+              } else if (s.x >= s.width - 18) {
+                s.x = s.width - 16;
+                s.surface = 'screen_wall_right';
+                s.facing = 1;
+                s.climbDir = 1;
+                s.climbTargetY = s.groundY;
+                s.climbHoldTimer = 0.25;
+              } else if (s.aiTimer <= 0) {
+                detachToFloor(20);
+                s.vx = s.facing * 45;
+                s.aiState = 'idle';
+                s.aiTimer = 3.5;
+              }
+            } else if (
               (s.surface === 'climb_left' || s.surface === 'climb_right') &&
               attachedWin
             ) {
-              // Keeps climbing smoothly even if covered by a newer frontmost window!
+              // Window-wall climbing: UP (with corner mantle) AND DOWN (controlled descent)!
               s.lastAttachedZIndex = attachedWin.zIndex;
               syncCanvasZIndex(FRONT_CANVAS_Z);
               s.occlusionShadow = Math.max(0, s.occlusionShadow - dt * 4);
-              const edgeX =
-                s.surface === 'climb_left'
-                  ? attachedWin.x - 11
-                  : attachedWin.x + attachedWin.width + 11;
-              s.x = edgeX;
-              s.facing = s.surface === 'climb_left' ? 1 : -1;
-              s.y -= 86 * speedBoost * dt;
-              s.climbPhase += dt * 13 * speedBoost;
 
-              if (s.y <= attachedWin.y + 4) {
-                s.y = attachedWin.y;
-                s.x =
+              const dwx = attachedWin.x - s.lastWinX;
+              const dwy = attachedWin.y - s.lastWinY;
+              s.lastWinX = attachedWin.x;
+              s.lastWinY = attachedWin.y;
+
+              // Violent shake while gripping the side edge makes him realistically lose grip!
+              if (Math.hypot(dwx, dwy) > 58) {
+                s.mantleProgress = 0;
+                triggerWindowFall(
+                  attachedWin.zIndex,
+                  clamp(dwx * 5.5, -240, 240)
+                );
+                maybeSay(['Allmächd, ich rutsch ab!'], 0.75, 2.8);
+              } else {
+                const edgeX =
+                  s.surface === 'climb_left'
+                    ? attachedWin.x - 11
+                    : attachedWin.x + attachedWin.width + 11;
+                const roofLandX =
                   s.surface === 'climb_left'
                     ? attachedWin.x + 26
                     : attachedWin.x + attachedWin.width - 26;
-                s.surface = 'window_roof';
-                s.lastWinX = attachedWin.x;
-                s.lastWinY = attachedWin.y;
-                s.squashX = 1.16;
-                s.squashY = 0.85;
-                s.aiState = 'sit';
-                // Stay sitting comfortably for a long stretch instead of jumping off quickly
-                s.aiTimer = 22 + Math.random() * 18;
-                maybeSay(SPEECH_LINES.climb, 0.72, 3.2);
-                addXpAndCoins(6, 0);
+                s.facing = s.surface === 'climb_left' ? 1 : -1;
+
+                if (s.mantleProgress > 0) {
+                  // Smooth corner step-up (mantle) onto the top titlebar — zero horizontal snapping!
+                  s.mantleProgress = Math.min(1, s.mantleProgress + dt / 0.24);
+                  const t = s.mantleProgress;
+                  const ease = t * (2 - t);
+                  const arcLift = Math.sin(t * Math.PI) * 15;
+                  s.x = edgeX + (roofLandX - edgeX) * ease;
+                  s.y = attachedWin.y + 4 * (1 - ease) - arcLift;
+                  s.climbPhase += dt * 10;
+
+                  if (s.mantleProgress >= 1) {
+                    s.mantleProgress = 0;
+                    s.x = roofLandX;
+                    s.y = attachedWin.y;
+                    s.surface = 'window_roof';
+                    s.squashX = 1.16;
+                    s.squashY = 0.85;
+                    s.aiState = 'sit';
+                    s.aiTimer = 22 + Math.random() * 18;
+                    maybeSay(SPEECH_LINES.climb, 0.72, 3.2);
+                    addXpAndCoins(6, 0);
+                  }
+                } else if (s.climbHoldTimer > 0) {
+                  s.x = edgeX;
+                  s.y = clamp(
+                    s.y + dwy,
+                    attachedWin.y,
+                    Math.min(s.groundY, attachedWin.y + attachedWin.height)
+                  );
+                  s.climbHoldTimer -= dt;
+                } else {
+                  // Stay glued 1:1 to moving window wall while climbing in rhythmic pull-steps
+                  s.x = edgeX;
+                  const winBottom = Math.min(s.groundY, attachedWin.y + attachedWin.height);
+                  s.y = clamp(s.y + dwy, attachedWin.y, winBottom);
+
+                  s.climbStepCycle += dt * 7.8 * speedBoost;
+                  const pullFactor = 0.56 + 0.44 * Math.max(0, Math.sin(s.climbStepCycle));
+                  const baseSpeed = s.climbDir === -1 ? 104 : 116;
+                  const climbStep = baseSpeed * pullFactor * speedBoost * dt;
+
+                  if (s.climbDir === -1) {
+                    s.y = Math.max(attachedWin.y, s.y - climbStep);
+                    s.climbPhase += climbStep * 0.16;
+
+                    if (s.y <= attachedWin.y + 4) {
+                      s.y = attachedWin.y + 4;
+                      s.mantleProgress = 0.01;
+                      s.mantleStartX = edgeX;
+                      s.mantleStartY = s.y;
+                    }
+                  } else {
+                    // Controlled climb-down along window border
+                    s.y = Math.min(winBottom, s.y + climbStep);
+                    s.climbPhase -= climbStep * 0.16;
+
+                    if (s.y >= winBottom - 3) {
+                      s.ignoredDropWindowId = attachedWin.id;
+                      s.ignoredDropTimer = 2.0;
+                      const outDir = s.surface === 'climb_left' ? -1 : 1;
+                      if (winBottom >= s.groundY - 12) {
+                        detachToFloor(0);
+                        s.y = s.groundY;
+                        s.x = clamp(edgeX + outDir * 14, 34, s.width - 34);
+                        s.facing = outDir;
+                        s.vx = 0;
+                        s.aiState = 'idle';
+                        s.aiTimer = 3.2;
+                      } else {
+                        detachToFloor(-85);
+                        s.vx = outDir * 72;
+                        s.facing = outDir;
+                        s.aiState = 'idle';
+                        s.aiTimer = 3.2;
+                      }
+                    }
+                  }
+                }
               }
             } else if (s.surface === 'window_roof' && attachedWin) {
               s.lastAttachedZIndex = attachedWin.zIndex;
@@ -2016,7 +3027,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                   attachedWin.zIndex,
                   clamp(dwx * 6.5, -240, 240)
                 );
-                maybeSay(['Whoa, kleines Erdbeben hier oben!'], 0.75, 2.8);
+                maybeSay(['Allmächd, a kleins Erdbebn do droben!'], 0.75, 2.8);
               } else {
                 const edgeMargin =
                   s.aiState === 'approach_climb_from_roof' ? -12 : 22;
@@ -2027,57 +3038,64 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                 );
                 s.y = attachedWin.y;
 
-                // Autonomous window-hopping: prioritize climbing onto a newer higher window dragged/opened over the Mii
-                // EVEN while an active animation (typing/reading/video/music) is running!
+                // PRIORITY 1: Autonomous window-hopping onto any newer higher window dragged/opened over the Mii!
+                // Runs with ZERO cooldown blocking and interrupts idle/work animations immediately.
                 if (
                   gs === 'PLAYING' &&
                   !s.isSleeping &&
                   !s.food &&
-                  s.aiState !== 'approach_climb_from_roof' &&
-                  s.windowHopCooldown <= 0
+                  s.aiState !== 'approach_climb_from_roof'
                 ) {
                   const coveringWin = wins
                     .filter(
                       (w) =>
                         w.id !== attachedWin.id &&
+                        w.id !== s.ignoredDropWindowId &&
                         w.zIndex > attachedWin.zIndex &&
                         isClimbableWindow(w, s.width, s.groundY) &&
-                        w.y < attachedWin.y - 14 &&
-                        w.y + w.height >= attachedWin.y - 54 &&
-                        s.x >= w.x - 14 &&
-                        s.x <= w.x + w.width + 14
+                        w.y < attachedWin.y - 10 &&
+                        w.y + w.height >= attachedWin.y - 68 &&
+                        s.x >= w.x - 16 &&
+                        s.x <= w.x + w.width + 16
                     )
                     .sort((a, b) => b.zIndex - a.zIndex)[0];
 
                   if (coveringWin) {
-                    const leftEdge = coveringWin.x - 11;
-                    const rightEdge = coveringWin.x + coveringWin.width + 11;
-                    const leftOnRoof =
-                      coveringWin.x >= 18 &&
-                      leftEdge >= attachedWin.x - 12 &&
-                      leftEdge <= attachedWin.x + attachedWin.width + 12;
-                    const rightOnRoof =
-                      coveringWin.x + coveringWin.width <= s.width - 18 &&
-                      rightEdge >= attachedWin.x - 12 &&
-                      rightEdge <= attachedWin.x + attachedWin.width + 12;
-
-                    if (leftOnRoof || rightOnRoof) {
+                    const leftOk = coveringWin.x >= 16;
+                    const rightOk =
+                      coveringWin.x + coveringWin.width <= s.width - 16;
+                    if (leftOk || rightOk) {
                       if (s.overlapClimbWinId === coveringWin.id) {
                         s.overlapClimbTimer += dt;
                       } else {
                         s.overlapClimbWinId = coveringWin.id;
                         s.overlapClimbTimer = 0;
                       }
-                      if (s.overlapClimbTimer >= 0.45) {
+                      if (s.overlapClimbTimer >= 0.35) {
+                        const leftEdge = coveringWin.x - 11;
+                        const rightEdge =
+                          coveringWin.x + coveringWin.width + 11;
+                        const leftReach =
+                          leftOk &&
+                          leftEdge >= attachedWin.x - 85 &&
+                          leftEdge <= attachedWin.x + attachedWin.width + 85;
+                        const rightReach =
+                          rightOk &&
+                          rightEdge >= attachedWin.x - 85 &&
+                          rightEdge <= attachedWin.x + attachedWin.width + 85;
                         const chosenSide: 'left' | 'right' =
-                          leftOnRoof && !rightOnRoof
+                          leftReach && !rightReach
                             ? 'left'
-                            : rightOnRoof && !leftOnRoof
+                            : rightReach && !leftReach
                               ? 'right'
-                              : Math.abs(s.x - leftEdge) <=
-                                  Math.abs(s.x - rightEdge)
+                              : leftOk && !rightOk
                                 ? 'left'
-                                : 'right';
+                                : rightOk && !leftOk
+                                  ? 'right'
+                                  : Math.abs(s.x - leftEdge) <=
+                                      Math.abs(s.x - rightEdge)
+                                    ? 'left'
+                                    : 'right';
                         s.pendingClimbWindowId = coveringWin.id;
                         s.pendingClimbSide = chosenSide;
                         s.aiState = 'approach_climb_from_roof';
@@ -2098,19 +3116,20 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
 
                 s.aiTimer -= dt;
                 if (s.food && !s.isSleeping) {
-                  // Eat/drink directly while sitting on top of the window!
                   stepDirectEating();
                 } else if (
                   s.aiState === 'approach_climb_from_roof' &&
                   s.pendingClimbWindowId
                 ) {
-                  // Priority: climb onto the newer window FIRST, then resume animation up there!
+                  // Priority 1: walk along old window roof toward new window edge;
+                  // if reachable directly (or via short hop), grab straight onto new wall;
+                  // if new window is wider, hop off old edge and chain automatically via floor climb!
                   const targetWin = wins.find(
                     (w) =>
                       w.id === s.pendingClimbWindowId &&
                       isClimbableWindow(w, s.width, s.groundY)
                   );
-                  if (!targetWin) {
+                  if (!targetWin || s.aiTimer <= 0) {
                     s.aiState = 'sit';
                     s.pendingClimbWindowId = null;
                     s.aiTimer = 16;
@@ -2119,35 +3138,53 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                       s.pendingClimbSide === 'left'
                         ? targetWin.x - 11
                         : targetWin.x + targetWin.width + 11;
-                    const stillReachableOnRoof =
-                      edgeX >= attachedWin.x - 18 &&
-                      edgeX <= attachedWin.x + attachedWin.width + 18;
-                    if (!stillReachableOnRoof || s.aiTimer <= 0) {
-                      s.aiState = 'sit';
+                    const roofMinX = attachedWin.x - 10;
+                    const roofMaxX = attachedWin.x + attachedWin.width + 10;
+                    const walkGoalX = clamp(edgeX, roofMinX, roofMaxX);
+                    const distToEdge = edgeX - s.x;
+                    const distToGoal = walkGoalX - s.x;
+
+                    if (Math.abs(distToEdge) <= 14) {
+                      // Directly reached target window's side edge along the old roof!
+                      s.x = edgeX;
+                      s.surface =
+                        s.pendingClimbSide === 'left'
+                          ? 'climb_left'
+                          : 'climb_right';
+                      s.attachedWindowId = targetWin.id;
+                      s.lastAttachedZIndex = targetWin.zIndex;
+                      s.lastWinX = targetWin.x;
+                      s.lastWinY = targetWin.y;
+                      s.mantleProgress = 0;
                       s.pendingClimbWindowId = null;
-                      s.aiTimer = 16;
-                    } else {
-                      const dist = edgeX - s.x;
-                      if (Math.abs(dist) < 10) {
-                        s.x = edgeX;
-                        s.surface =
-                          s.pendingClimbSide === 'left'
-                            ? 'climb_left'
-                            : 'climb_right';
-                        s.attachedWindowId = targetWin.id;
-                        s.lastAttachedZIndex = targetWin.zIndex;
-                        s.lastWinX = targetWin.x;
-                        s.lastWinY = targetWin.y;
-                        s.pendingClimbWindowId = null;
-                        s.aiState = 'idle';
-                        s.windowHopCooldown = 6;
+                      s.aiState = 'idle';
+                    } else if (Math.abs(distToGoal) <= 6) {
+                      // Reached the end of the old window's roof: hop toward the target window's side edge!
+                      const dir = Math.sign(distToEdge) || 1;
+                      s.facing = dir >= 0 ? 1 : -1;
+                      if (Math.abs(distToEdge) <= 95) {
+                        // Short clean jump straight across to grab target window's side edge mid-air!
+                        detachToFloor(-220, true);
+                        s.vx = dir * Math.min(240, Math.max(130, Math.abs(distToEdge) * 3.1));
+                        s.climbJumpActive = true;
+                        s.aiState = 'approach_climb';
+                        s.aiTimer = 6;
                       } else {
-                        s.facing = dist >= 0 ? 1 : -1;
-                        s.x +=
-                          Math.sign(dist) *
-                          Math.min(Math.abs(dist), 108 * speedBoost * dt);
-                        s.walkPhase += dt * 11 * speedBoost;
+                        // Wider covering window: hop off old roof and immediately chain floor climb to targetWin!
+                        s.ignoredDropWindowId = attachedWin.id;
+                        s.ignoredDropTimer = 1.6;
+                        detachToFloor(-150, true);
+                        s.vx = dir * 135;
+                        s.climbJumpActive = false;
+                        s.aiState = 'approach_climb';
+                        s.aiTimer = 8;
                       }
+                    } else {
+                      s.facing = distToGoal >= 0 ? 1 : -1;
+                      s.x +=
+                        Math.sign(distToGoal) *
+                        Math.min(Math.abs(distToGoal), 116 * speedBoost * dt);
+                      s.walkPhase += dt * 11 * speedBoost;
                     }
                   }
                 } else if (activeActivity !== 'none') {
@@ -2177,7 +3214,6 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                     getOccludingWindows(wins).length > 0;
                   const roll = Math.random();
                   if (roll < 0.56 || isOccludedBehindNewer) {
-                    // Relax and keep sitting comfortably on the window edge!
                     s.aiState = 'sit';
                     s.aiTimer = 16 + Math.random() * 16;
                   } else if (roll < 0.87) {
@@ -2187,12 +3223,38 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                       26 +
                       Math.random() * Math.max(20, attachedWin.width - 52);
                     s.aiTimer = 4.5;
+                  } else if (Math.random() < 0.52) {
+                    // Controlled climb-down along nearest window border!
+                    const leftOk = attachedWin.x >= 18;
+                    const rightOk = attachedWin.x + attachedWin.width <= s.width - 18;
+                    const side: 'left' | 'right' =
+                      leftOk && !rightOk
+                        ? 'left'
+                        : rightOk && !leftOk
+                          ? 'right'
+                          : Math.abs(s.x - attachedWin.x) <=
+                              Math.abs(s.x - (attachedWin.x + attachedWin.width))
+                            ? 'left'
+                            : 'right';
+                    s.surface = side === 'left' ? 'climb_left' : 'climb_right';
+                    s.x =
+                      side === 'left'
+                        ? attachedWin.x - 11
+                        : attachedWin.x + attachedWin.width + 11;
+                    s.y = attachedWin.y + 8;
+                    s.facing = side === 'left' ? 1 : -1;
+                    s.climbDir = 1;
+                    s.mantleProgress = 0;
+                    s.climbHoldTimer = 0.1;
+                    s.aiState = 'idle';
                   } else {
+                    s.ignoredDropWindowId = attachedWin.id;
+                    s.ignoredDropTimer = 2.0;
                     detachToFloor(-185);
                     s.vx = (Math.random() < 0.5 ? -1 : 1) * 90;
                     s.aiState = 'idle';
                     s.aiTimer = 4.0;
-                    s.windowHopCooldown = 12;
+                    s.windowHopCooldown = 10;
                   }
                 }
               }
@@ -2208,15 +3270,100 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                   s.fallHangTimer = Math.max(0, s.fallHangTimer - dt);
                   s.x = clamp(s.x + s.vx * dt * 0.35, 38, s.width - 38);
                 } else {
-                  s.vy = Math.min(920, s.vy + 1240 * dt);
+                  s.vy = Math.min(980, s.vy + 1240 * dt);
                   s.x += s.vx * dt;
                   s.y += s.vy * dt;
-                  s.vx *= Math.pow(0.992, dt * 60);
+                  s.vx *= Math.pow(s.ragdollTimer > 0 ? 0.996 : 0.992, dt * 60);
+
+                  // Kick-the-Buddy cartoon pinball ricochet off screen walls & ceiling!
+                  if (s.ragdollTimer > 0) {
+                    if (s.x <= 38) {
+                      s.x = 38;
+                      if (s.vx < -90) {
+                        s.vx = Math.abs(s.vx) * 0.78;
+                        s.vy = Math.min(s.vy, -140);
+                        s.ragdollSpin = Math.abs(s.ragdollSpin) * 0.88 + 3;
+                        s.squashX = 0.62;
+                        s.squashY = 1.42;
+                        spawnComicPopup(62, s.y - 68, 'BOING!', '#FDE047', '#0284C7');
+                        spawnParticles(40, s.y - 62, 10, 'sparkle', ['#FACC15', '#38BDF8', '#FFFFFF'], 135);
+                      }
+                    } else if (s.x >= s.width - 38) {
+                      s.x = s.width - 38;
+                      if (s.vx > 90) {
+                        s.vx = -Math.abs(s.vx) * 0.78;
+                        s.vy = Math.min(s.vy, -140);
+                        s.ragdollSpin = -(Math.abs(s.ragdollSpin) * 0.88 + 3);
+                        s.squashX = 0.62;
+                        s.squashY = 1.42;
+                        spawnComicPopup(s.width - 62, s.y - 68, 'ZACK!', '#FFE14D', '#EA580C');
+                        spawnParticles(s.width - 40, s.y - 62, 10, 'sparkle', ['#FACC15', '#FB923C', '#FFFFFF'], 135);
+                      }
+                    }
+                    if (s.y <= 92 && s.vy < -60) {
+                      s.y = 92;
+                      s.vy = Math.abs(s.vy) * 0.65;
+                      s.squashX = 1.44;
+                      s.squashY = 0.58;
+                      spawnComicPopup(s.x, 86, 'DOINK!', '#FEF08A', '#7C3AED');
+                      spawnParticles(s.x, 70, 9, 'sparkle', ['#FACC15', '#A855F7', '#FFFFFF'], 120);
+                    }
+                  }
+
+                  // Mid-air kinematic wall grab when jumping up to a floating window's side edge!
+                  if (s.climbJumpActive && s.pendingClimbWindowId) {
+                    const targetWin = wins.find(
+                      (w) =>
+                        w.id === s.pendingClimbWindowId &&
+                        isClimbableWindow(w, s.width, s.groundY)
+                    );
+                    if (!targetWin) {
+                      s.climbJumpActive = false;
+                      s.pendingClimbWindowId = null;
+                    } else {
+                      const edgeX =
+                        s.pendingClimbSide === 'left'
+                          ? targetWin.x - 11
+                          : targetWin.x + targetWin.width + 11;
+                      // Gentle air steering toward the window border
+                      const dxEdge = edgeX - s.x;
+                      s.x += clamp(dxEdge, -190 * dt, 190 * dt);
+                      const nearWallX = Math.abs(edgeX - s.x) <= 18;
+                      const withinWallY =
+                        s.y <= targetWin.y + targetWin.height + 10 &&
+                        s.y >= targetWin.y - 6;
+                      if (nearWallX && withinWallY) {
+                        s.x = edgeX;
+                        s.y = clamp(s.y, targetWin.y + 4, targetWin.y + targetWin.height);
+                        s.vx = 0;
+                        s.vy = 0;
+                        s.climbJumpActive = false;
+                        s.surface =
+                          s.pendingClimbSide === 'left'
+                            ? 'climb_left'
+                            : 'climb_right';
+                        s.attachedWindowId = targetWin.id;
+                        s.lastAttachedZIndex = targetWin.zIndex;
+                        s.lastWinX = targetWin.x;
+                        s.lastWinY = targetWin.y;
+                        s.climbDir = -1;
+                        s.climbJumpRetries = 0;
+                        s.mantleProgress = 0;
+                        s.climbHoldTimer = 0.08;
+                        s.pendingClimbWindowId = null;
+                        s.aiState = 'idle';
+                      }
+                    }
+                  }
 
                   // Can land cleanly on a LOWER open non-fullscreen Windows window along the fall path
-                  if (s.vy > 0) {
+                  if (s.surface === 'floor' && s.vy > 0 && !s.climbJumpActive) {
                     const openWins = wins
-                      .filter((w) => isClimbableWindow(w, s.width, s.groundY))
+                      .filter(
+                        (w) =>
+                          w.id !== s.ignoredDropWindowId &&
+                          isClimbableWindow(w, s.width, s.groundY)
+                      )
                       .sort((a, b) => b.zIndex - a.zIndex);
                     for (const win of openWins) {
                       const isLowerThanStart =
@@ -2265,25 +3412,30 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
 
                     if (
                       ((s.isFallingFromWindow && fallDist > 90) ||
-                        impactVy > 360) &&
+                        impactVy > 360 ||
+                        s.ragdollTimer > 0) &&
                       !s.hasBounced &&
-                      impactVy > 410
+                      impactVy > 340
                     ) {
-                      // First heavy taskbar impact: big squash, dust burst & tiny realistic bounce!
-                      s.squashX = 1.36;
-                      s.squashY = 0.66;
-                      s.vy = -Math.min(185, impactVy * 0.21);
-                      s.vx *= 0.45;
+                      // First heavy taskbar impact: big squash, dust burst & bouncy cartoon rebound!
+                      const isSlapstick = s.ragdollTimer > 0;
+                      s.squashX = isSlapstick ? 1.54 : 1.36;
+                      s.squashY = isSlapstick ? 0.5 : 0.66;
+                      s.vy = -Math.min(isSlapstick ? 360 : 185, impactVy * (isSlapstick ? 0.48 : 0.21));
+                      s.vx *= isSlapstick ? 0.72 : 0.45;
                       s.hasBounced = true;
                       s.fallZLayer = null;
                       soundEngine.playLand();
+                      if (isSlapstick) {
+                        spawnComicPopup(s.x, s.groundY - 58, 'BOING!', '#FFE14D', '#DC2626');
+                      }
                       spawnParticles(
                         s.x,
                         s.groundY - 2,
-                        10,
+                        isSlapstick ? 14 : 10,
                         'dust',
                         ['#E2E8F0', '#CBD5E1', '#94A3B8'],
-                        72
+                        isSlapstick ? 105 : 72
                       );
                     } else {
                       if (impactVy > 120) {
@@ -2299,7 +3451,13 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                           52
                         );
                       }
-                      if (s.isFallingFromWindow && fallDist > 105) {
+                      if (s.ragdollTimer > 0) {
+                        s.ragdollTimer = 0;
+                        s.ragdollAngle = 0;
+                        s.ragdollSpin = 0;
+                        s.aiState = 'sit';
+                        s.aiTimer = 2.4;
+                      } else if (s.isFallingFromWindow && fallDist > 105) {
                         s.aiState = 'sit';
                         s.aiTimer = 2.4;
                         maybeSay(FALL_LINES, 0.8, 3.2);
@@ -2336,31 +3494,90 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                   if (!win) {
                     s.aiState = 'idle';
                     s.pendingClimbWindowId = null;
+                    s.climbJumpActive = false;
+                    s.climbJumpRetries = 0;
                   } else {
                     const edgeX =
                       s.pendingClimbSide === 'left'
                         ? win.x - 11
                         : win.x + win.width + 11;
                     const dist = edgeX - s.x;
-                    if (Math.abs(dist) < 10) {
+                    if (Math.abs(dist) < 12) {
                       s.x = edgeX;
-                      s.surface =
-                        s.pendingClimbSide === 'left'
-                          ? 'climb_left'
-                          : 'climb_right';
-                      s.attachedWindowId = win.id;
-                      s.lastAttachedZIndex = win.zIndex;
-                      s.lastWinX = win.x;
-                      s.lastWinY = win.y;
-                      s.y = Math.min(s.groundY, win.y + win.height);
-                      s.pendingClimbWindowId = null;
+                      s.facing = s.pendingClimbSide === 'left' ? 1 : -1;
+                      const winBottomY = win.y + win.height;
+                      const heightGap = s.groundY - winBottomY;
+                      if (heightGap > 24) {
+                        const neededVy = Math.sqrt(2 * 1240 * (heightGap + 36));
+                        if (neededVy <= 1040 && s.climbJumpRetries < 2) {
+                          // Real kinematic jump up to grab the floating window's side edge (NO vertical teleport!)
+                          s.vy = -clamp(neededVy, 300, 1040);
+                          s.vx = 0;
+                          s.climbJumpActive = true;
+                          s.climbJumpRetries += 1;
+                          s.squashX = 0.85;
+                          s.squashY = 1.19;
+                        } else {
+                          // Window is too high to reach from floor -> climb screen wall instead of looping!
+                          s.pendingClimbWindowId = null;
+                          s.climbJumpActive = false;
+                          s.climbJumpRetries = 0;
+                          s.pendingScreenWallSide = s.x <= s.width * 0.5 ? 'left' : 'right';
+                          s.aiState = 'approach_screen_wall';
+                          s.aiTimer = 8;
+                        }
+                      } else {
+                        // Window bottom reaches the ground: grab side border directly!
+                        s.surface =
+                          s.pendingClimbSide === 'left'
+                            ? 'climb_left'
+                            : 'climb_right';
+                        s.attachedWindowId = win.id;
+                        s.lastAttachedZIndex = win.zIndex;
+                        s.lastWinX = win.x;
+                        s.lastWinY = win.y;
+                        s.climbDir = -1;
+                        s.climbHoldTimer = 0.08;
+                        s.climbJumpRetries = 0;
+                        s.mantleProgress = 0;
+                        s.y = Math.min(s.groundY, winBottomY);
+                        s.pendingClimbWindowId = null;
+                      }
                     } else {
                       s.facing = dist >= 0 ? 1 : -1;
                       s.x +=
                         Math.sign(dist) *
-                        Math.min(Math.abs(dist), 112 * speedBoost * dt);
-                      s.walkPhase += dt * 11 * speedBoost;
+                        Math.min(Math.abs(dist), 124 * speedBoost * dt);
+                      s.walkPhase += dt * 11.5 * speedBoost;
                     }
+                  }
+                } else if (
+                  s.aiState === 'approach_screen_wall' &&
+                  s.pendingScreenWallSide
+                ) {
+                  const isLeft = s.pendingScreenWallSide === 'left';
+                  const wallX = isLeft ? 16 : s.width - 16;
+                  const dist = wallX - s.x;
+                  if (Math.abs(dist) <= 12) {
+                    s.x = wallX;
+                    s.surface = isLeft ? 'screen_wall_left' : 'screen_wall_right';
+                    s.attachedWindowId = null;
+                    s.facing = isLeft ? -1 : 1;
+                    s.climbDir = -1;
+                    s.climbTargetY = clamp(
+                      90 + Math.random() * Math.max(60, s.groundY * 0.32),
+                      88,
+                      Math.max(120, s.groundY - 110)
+                    );
+                    s.climbHoldTimer = 0.1;
+                    s.pendingScreenWallSide = null;
+                    s.aiState = 'idle';
+                  } else {
+                    s.facing = dist >= 0 ? 1 : -1;
+                    s.x +=
+                      Math.sign(dist) *
+                      Math.min(Math.abs(dist), 124 * speedBoost * dt);
+                    s.walkPhase += dt * 11.5 * speedBoost;
                   }
                 } else if (s.aiState === 'approach_hide' && s.pendingHideWindowId) {
                   const win = wins.find(
@@ -2400,18 +3617,19 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                     }
                   }
                 } else {
-                  // PRIORITY: Check if a newly opened or dragged window moved over the Mii on the taskbar
-                  // EVEN if he is currently in an activity animation (climb first, then resume animation up top!)
+                  // PRIORITY 1: Check if a newly opened or dragged window moved over the Mii on the taskbar
+                  // Zero cooldown block & interrupts any activity animation (climb first, then resume up top!)
                   let triggeredOverlapClimb = false;
-                  if (gs === 'PLAYING' && s.windowHopCooldown <= 0) {
+                  if (gs === 'PLAYING') {
                     const coveringWin = wins
                       .filter(
                         (w) =>
+                          w.id !== s.ignoredDropWindowId &&
                           isClimbableWindow(w, s.width, s.groundY) &&
-                          w.y < s.groundY - 56 &&
-                          w.y + w.height >= s.groundY - 96 &&
-                          s.x >= w.x - 10 &&
-                          s.x <= w.x + w.width + 10
+                          w.y < s.groundY - 48 &&
+                          w.y + w.height >= s.groundY - 104 &&
+                          s.x >= w.x - 12 &&
+                          s.x <= w.x + w.width + 12
                       )
                       .sort((a, b) => b.zIndex - a.zIndex)[0];
 
@@ -2422,10 +3640,10 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                         s.overlapClimbWinId = coveringWin.id;
                         s.overlapClimbTimer = 0;
                       }
-                      if (s.overlapClimbTimer >= 0.45) {
-                        const leftOk = coveringWin.x >= 18;
+                      if (s.overlapClimbTimer >= 0.35) {
+                        const leftOk = coveringWin.x >= 16;
                         const rightOk =
-                          coveringWin.x + coveringWin.width <= s.width - 18;
+                          coveringWin.x + coveringWin.width <= s.width - 16;
                         if (leftOk || rightOk) {
                           s.pendingClimbWindowId = coveringWin.id;
                           s.pendingClimbSide =
@@ -2441,7 +3659,6 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                                   : 'right';
                           s.aiState = 'approach_climb';
                           s.aiTimer = 8;
-                          s.windowHopCooldown = 8;
                           s.overlapClimbTimer = 0;
                           s.overlapClimbWinId = null;
                           triggeredOverlapClimb = true;
@@ -2490,23 +3707,12 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
 
                     if (
                       gs === 'PLAYING' &&
-                      hideableWins.length > 0 &&
-                      roll < 0.2
-                    ) {
-                      const chosen = pickRandom(hideableWins);
-                      const leftSpace = chosen.x;
-                      const rightSpace = s.width - (chosen.x + chosen.width);
-                      s.pendingHideWindowId = chosen.id;
-                      s.pendingHideSide = rightSpace >= leftSpace ? 'right' : 'left';
-                      s.aiState = 'approach_hide';
-                      s.aiTimer = 8;
-                    } else if (
-                      gs === 'PLAYING' &&
                       climbableWins.length > 0 &&
-                      roll < 0.42
+                      roll < 0.44
                     ) {
                       const chosen = pickRandom(climbableWins);
                       s.pendingClimbWindowId = chosen.id;
+                      s.climbJumpRetries = 0;
                       const leftOk = chosen.x >= 18;
                       const rightOk = chosen.x + chosen.width <= s.width - 18;
                       s.pendingClimbSide =
@@ -2519,7 +3725,27 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                               : 'right';
                       s.aiState = 'approach_climb';
                       s.aiTimer = 8;
-                    } else if (roll < 0.78) {
+                    } else if (
+                      gs === 'PLAYING' &&
+                      hideableWins.length > 0 &&
+                      roll < 0.58
+                    ) {
+                      const chosen = pickRandom(hideableWins);
+                      const leftSpace = chosen.x;
+                      const rightSpace = s.width - (chosen.x + chosen.width);
+                      s.pendingHideWindowId = chosen.id;
+                      s.pendingHideSide = rightSpace >= leftSpace ? 'right' : 'left';
+                      s.aiState = 'approach_hide';
+                      s.aiTimer = 8;
+                    } else if (
+                      gs === 'PLAYING' &&
+                      roll < (climbableWins.length > 0 ? 0.72 : 0.42)
+                    ) {
+                      // Climb left or right screen edge autonomously!
+                      s.pendingScreenWallSide = Math.random() < 0.5 ? 'left' : 'right';
+                      s.aiState = 'approach_screen_wall';
+                      s.aiTimer = 10;
+                    } else if (roll < 0.88) {
                       s.aiState = 'walk';
                       const margin = 88;
                       s.targetX =
@@ -2527,7 +3753,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
                       s.aiTimer = 6.0;
                     } else {
                       s.aiState = 'sit';
-                      s.aiTimer = 5.0 + Math.random() * 5.0;
+                      s.aiTimer = 4.0 + Math.random() * 4.0;
                     }
                   }
                   }
@@ -2591,6 +3817,135 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             }
           }
 
+          // Update Kick-the-Buddy cartoon slapstick timers & props
+          if (s.hammerSwing > 0) {
+            s.hammerSwing = Math.max(0, s.hammerSwing - dt * 5.2);
+          }
+          if (s.dizzyTimer > 0) {
+            s.dizzyTimer = Math.max(0, s.dizzyTimer - dt);
+          }
+          if (s.zapTimer > 0) {
+            s.zapTimer = Math.max(0, s.zapTimer - dt);
+            if (Math.random() < dt * 20) {
+              spawnParticles(
+                s.x + (Math.random() - 0.5) * 44,
+                s.y - 30 - Math.random() * 88,
+                2,
+                'sparkle',
+                ['#38BDF8', '#FEF08A', '#FFFFFF'],
+                110
+              );
+            }
+          }
+          if (s.ragdollTimer > 0) {
+            s.ragdollTimer = Math.max(0, s.ragdollTimer - dt);
+            s.ragdollAngle += s.ragdollSpin * dt;
+            s.ragdollSpin *= Math.pow(0.985, dt * 60);
+            if (s.ragdollTimer <= 0) {
+              s.ragdollAngle = 0;
+              s.ragdollSpin = 0;
+            }
+          } else if (Math.abs(s.ragdollAngle) > 0.01) {
+            s.ragdollAngle *= Math.pow(0.82, dt * 60);
+          }
+
+          if (s.boxingGlove) {
+            const g = s.boxingGlove;
+            g.timer += dt;
+            if (!g.hitDone && g.timer >= g.duration * 0.26) {
+              g.hitDone = true;
+              const dir = g.side === 'left' ? 1 : -1;
+              launchBuddyRagdoll(dir * 780, -490, dir * 13.5, 3.6, 0.56, 1.48);
+              spawnComicPopup(
+                s.x,
+                s.y - 84,
+                'POW!',
+                '#FFE14D',
+                '#DC2626'
+              );
+              spawnParticles(
+                s.x,
+                s.y - 68,
+                20,
+                'sparkle',
+                ['#FACC15', '#EF4444', '#FFFFFF', '#FB923C'],
+                210
+              );
+              maybeSay(PUNCH_LINES, 0.98, 3.2);
+              emitHudNow();
+            }
+            if (g.timer >= g.duration) {
+              s.boxingGlove = null;
+            }
+          }
+
+          if (s.anvil) {
+            const a = s.anvil;
+            if (!a.landed) {
+              // Track Mii slightly while falling so it lands comedically right on top!
+              a.x += (s.x - a.x) * Math.min(1, dt * 4.5);
+              a.vy = Math.min(1650, a.vy + 2900 * dt);
+              a.y += a.vy * dt;
+              const targetHitY = s.y - 22;
+              if (a.y >= targetHitY) {
+                a.y = targetHitY;
+                a.landed = true;
+                a.landedTimer = 0;
+                a.vy = -210;
+                a.bounceVx = (Math.random() < 0.5 ? -1 : 1) * 95;
+                if (s.surface !== 'floor') detachToFloor(120);
+                s.vx = 0;
+                s.squashX = 1.78;
+                s.squashY = 0.3;
+                s.dizzyTimer = Math.max(s.dizzyTimer, 4.2);
+                s.aiState = 'sit';
+                s.aiTimer = 3.2;
+                s.needs.happiness = clamp(s.needs.happiness - 4, 12, 100);
+                spawnComicPopup(s.x, s.y - 98, 'KLONK!', '#E2E8F0', '#1E293B');
+                spawnParticles(
+                  s.x,
+                  s.y - 16,
+                  18,
+                  'dust',
+                  ['#E2E8F0', '#CBD5E1', '#94A3B8'],
+                  155
+                );
+                spawnParticles(
+                  s.x,
+                  s.y - 68,
+                  12,
+                  'sparkle',
+                  ['#FACC15', '#FFFFFF'],
+                  140
+                );
+                maybeSay(ANVIL_LINES, 0.98, 3.4);
+                emitHudNow();
+              }
+            } else {
+              a.landedTimer += dt;
+              a.vy += 1200 * dt;
+              a.x += a.bounceVx * dt;
+              a.y = Math.min(s.groundY, a.y + a.vy * dt);
+              if (a.y >= s.groundY) {
+                a.vy *= -0.22;
+                a.bounceVx *= 0.72;
+              }
+              a.rotation += a.bounceVx * dt * 0.012;
+              if (a.landedTimer >= 1.15) {
+                s.anvil = null;
+              }
+            }
+          }
+
+          for (let i = s.comicPopups.length - 1; i >= 0; i--) {
+            const pop = s.comicPopups[i];
+            pop.life -= dt;
+            pop.y -= 28 * dt;
+            if (pop.life <= 0) {
+              s.comicPopups.splice(i, 1);
+            }
+          }
+
           s.hudEmitTimer += dt;
           if (s.hudEmitTimer >= 0.25) {
             s.hudEmitTimer = 0;
@@ -2613,7 +3968,11 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
         }
 
         const isClimbing =
-          s.surface === 'climb_left' || s.surface === 'climb_right';
+          s.surface === 'climb_left' ||
+          s.surface === 'climb_right' ||
+          s.surface === 'screen_wall_left' ||
+          s.surface === 'screen_wall_right' ||
+          s.surface === 'ceiling';
         const isPeeking = s.surface === 'hiding_behind';
         const isPerched =
           s.surface === 'window_roof' &&
@@ -2634,6 +3993,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             s.aiState === 'chase_ball' ||
             s.aiState === 'approach_climb' ||
             s.aiState === 'approach_climb_from_roof' ||
+            s.aiState === 'approach_screen_wall' ||
             s.aiState === 'approach_hide') &&
           (s.surface === 'window_roof' || s.y >= s.groundY - 1);
 
@@ -2642,11 +4002,28 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
           : null;
         const shadowBaseY = s.surface === 'window_roof' ? s.y : s.groundY;
 
+        const climbSideForRender: 'left' | 'right' =
+          s.surface === 'climb_right' || s.surface === 'screen_wall_left'
+            ? 'right'
+            : 'left';
+
+        const zapJitterX =
+          s.zapTimer > 0 ? Math.sin(s.time * 95) * 6.5 : 0;
+        const torsoCenterY = s.y - 66 * scale * (prof.bodyHeight ?? 1);
+        const shouldRotateRagdoll =
+          s.ragdollTimer > 0 || Math.abs(s.ragdollAngle) > 0.02;
+
+        ctx.save();
+        if (shouldRotateRagdoll) {
+          ctx.translate(s.x + zapJitterX, torsoCenterY);
+          ctx.rotate(s.ragdollAngle);
+          ctx.translate(-(s.x + zapJitterX), -torsoCenterY);
+        }
         drawMiiBuddy(
           ctx,
           prof,
           {
-            x: s.x,
+            x: s.x + zapJitterX,
             y: s.y,
             groundY: shadowBaseY,
             facing: s.facing,
@@ -2661,7 +4038,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
               !isFalling,
             isPerchedOnWindow: isPerched,
             isClimbing,
-            climbSide: s.surface === 'climb_right' ? 'right' : 'left',
+            climbSide: climbSideForRender,
             climbPhase: s.climbPhase,
             isPeeking,
             peekSide: s.hideSide,
@@ -2669,7 +4046,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             occlusionShadow: s.occlusionShadow,
             isSleeping: s.isSleeping,
             isPickedUp: s.isPickedUp,
-            isFalling,
+            isFalling: isFalling || s.ragdollTimer > 0,
             fallSpeed: Math.max(0, s.vy),
             isEating: Boolean(s.food?.beingEaten && !activeFoodDef?.isDrink),
             isDrinking: Boolean(s.food?.beingEaten && activeFoodDef?.isDrink),
@@ -2683,22 +4060,27 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             lookX: s.lookX,
             lookY: s.lookY,
             blinkAmount:
-              s.blinkDuration > 0
-                ? Math.sin((s.blinkDuration / 0.14) * Math.PI)
-                : 0,
+              s.zapTimer > 0
+                ? (Math.floor(s.time * 24) % 2)
+                : s.blinkDuration > 0
+                  ? Math.sin((s.blinkDuration / 0.14) * Math.PI)
+                  : 0,
             mood: computeMood(activeActivity),
             hygiene: s.needs.hygiene,
             hunger: s.needs.hunger,
             energy: s.needs.energy,
             happiness: s.needs.happiness,
             time: s.time,
-            dragVelX: isFalling ? s.vx : s.dragVelX,
+            dragVelX: isFalling || s.ragdollTimer > 0 ? s.vx : s.dragVelX,
             activity:
               isPeeking ||
               isFalling ||
               isClimbing ||
+              s.ragdollTimer > 0 ||
+              s.zapTimer > 0 ||
               s.aiState === 'approach_climb' ||
-              s.aiState === 'approach_climb_from_roof'
+              s.aiState === 'approach_climb_from_roof' ||
+              s.aiState === 'approach_screen_wall'
                 ? 'none'
                 : activeActivity,
             beatPhase:
@@ -2712,6 +4094,23 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
             pants: pantsImgRef.current,
           }
         );
+        ctx.restore();
+
+        // Kick-the-Buddy cartoon props & dizzy effects
+        if (s.dizzyTimer > 0 && !s.isSleeping && s.ragdollTimer <= 0) {
+          const bh = prof.bodyHeight ?? 1;
+          drawDizzyStars(ctx, s.x, s.y - 162 * scale * bh, s.time);
+        }
+        if (s.zapTimer > 0) {
+          const bh = prof.bodyHeight ?? 1;
+          drawElectricZap(ctx, s.x, s.y - 156 * scale * bh, s.y, s.time);
+        }
+        if (s.anvil) {
+          drawCartoonAnvil(ctx, s.anvil);
+        }
+        if (s.boxingGlove) {
+          drawBoxingGloveProp(ctx, s.boxingGlove, s.x);
+        }
 
         if (s.food) {
           const biteScale = 0.58 + (s.food.bitesLeft / 4) * 0.42;
@@ -2765,8 +4164,14 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
           );
         }
 
+        if (s.comicPopups.length > 0) {
+          drawComicPopups(ctx, s.comicPopups);
+        }
+
         if (tm === 'SPONGE' && gs === 'PLAYING' && s.pointerInside) {
           drawSpongeCursor(ctx, s.pointerX, s.pointerY);
+        } else if (tm === 'HAMMER' && gs === 'PLAYING' && s.pointerInside) {
+          drawHammerCursor(ctx, s.pointerX, s.pointerY, s.hammerSwing);
         }
 
         rafId = requestAnimationFrame(step);
@@ -2792,7 +4197,7 @@ export const DeskMiiCanvas = React.forwardRef<DeskMiiHandle, DeskMiiCanvasProps>
       <canvas
         ref={canvasRef}
         className={`block h-full w-full touch-none ${
-          toolMode === 'SPONGE' && gameState === 'PLAYING'
+          (toolMode === 'SPONGE' || toolMode === 'HAMMER') && gameState === 'PLAYING'
             ? 'cursor-none pointer-events-auto'
             : 'pointer-events-none'
         }`}

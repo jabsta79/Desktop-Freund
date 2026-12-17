@@ -431,29 +431,29 @@ public enum DeskMiiCatalog {
     ]
 
     public static let idleLines: [String] = [
-        "Alles entspannt auf deinem Mac!",
-        "Tolle Aussicht hier auf dem Desktop.",
-        "Zieh ruhig ein Fenster über mich – ich kletter hoch!",
-        "Ich sammel nebenbei ein paar Coins für uns.",
-        "Lust auf eine kurze Runde Ball?",
-        "Mein Outfit sitzt heute richtig gut!",
-        "Rechtsklick mich einfach an, wenn was ist.",
-        "Schön ruhig hier, ich schau dir gern zu.",
-        "Eine kleine Pause zwischendurch tut gut!",
-        "Auf welchem Fenster soll ich als Nächstes chillen?"
+        "Servus! Alles schee entspannt auf deim Mac, basst scho!",
+        "Fei a tolle Aussicht do aufm Desktop.",
+        "Zieh ruhig a Fensterla über mich – ich kletter gleich nauf!",
+        "Ich sammel derweil a paar Dollarla für uns.",
+        "Lust auf a kleins Ründla Ball?",
+        "Mei Gwand sitzt heut fei richtig guad!",
+        "Rechtsklick mich einfach oo, wenn wos is.",
+        "Schee ruhig do, ich guck dir gern a weng zu.",
+        "A kleins Päusla zwischendurch dut fei guad!",
+        "Auf welchs Fensterla soll ich als Nächstes nauf?"
     ]
 
     public static let workLines: [String] = [
-        "Richtig produktiv gerade! (+4 $)",
-        "Ich tippe fleißig mit dir mit!",
-        "Guter Flow heute!",
-        "Teamwork am MacBook – läuft!"
+        "Allmächd, richtig fleißig grad! (+4 $)",
+        "Ich tipp fei fleißig mit dir mit!",
+        "Basst scho, guader Flow heut!",
+        "Teamwork am MacBook – des laaft!"
     ]
 
     public static let climbLines: [String] = [
-        "Geschafft! Gemütlich hier oben!",
-        "Perfekter Platz auf dem Fenster!",
-        "Von hier oben hab ich alles im Blick.",
-        "Ich mach's mir hier oben mal bequem."
+        "Gschafft! Richtig gemütlich do droben!",
+        "Basst scho, a perfekts Plätzla aufm Fenster!",
+        "Vo do droben hob ich fei alles im Blick.",
+        "Ich mach's mer do droben etz erstamol bequem."
     ]
 }

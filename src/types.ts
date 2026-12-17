@@ -2,7 +2,9 @@ export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'NEGLECTED';
 
 export type ViewMode = 'DESKTOP' | 'WIDGET';
 
-export type ToolMode = 'HAND' | 'SPONGE';
+export type ToolMode = 'HAND' | 'SPONGE' | 'HAMMER';
+
+export type SlapstickGagId = 'boxing_glove' | 'anvil' | 'zap';
 
 export type FoodId =
   | 'dry_bread'

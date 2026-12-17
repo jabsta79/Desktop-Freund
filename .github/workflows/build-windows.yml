@@ -1,0 +1,60 @@
+name: Build Windows DeskMii.exe
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build single portable DeskMii.exe (Rust + Tauri v2)
+        run: npx @tauri-apps/cli@2 build --no-bundle
+
+      - name: Prepare standalone DeskMii.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          Copy-Item "src-tauri/target/release/deskmii.exe" "release-out/DeskMii.exe"
+
+      - name: Upload DeskMii.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskMii-Windows-x64
+          path: release-out/DeskMii.exe
+
+      - name: Publish latest DeskMii.exe GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'DeskMii Latest (Windows)' }}
+          body: |
+            Einfach **DeskMii.exe** herunterladen und doppelklicken — Frontend, Rust-Backend und transparente Win32-Fenstererkennung sind komplett in dieser einen Datei enthalten.
+          files: |
+            release-out/DeskMii.exe
+          make_latest: true

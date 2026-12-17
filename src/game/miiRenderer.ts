@@ -1210,29 +1210,39 @@ export function drawMiiBuddy(
   // Soft 3D volumetric lighting (warm top-left studio key + realistic cheek/jaw wrap)
   const keySphere = ctx.createRadialGradient(
     -headRx * 0.42,
-    -headRy * 0.46,
-    headRx * 0.08,
+    -headRy * 0.48,
     headRx * 0.06,
-    headRy * 0.06,
-    headRy * 1.12
+    headRx * 0.06,
+    headRy * 0.08,
+    headRy * 1.14
   );
-  keySphere.addColorStop(0, 'rgba(255, 252, 245, 0.22)');
-  keySphere.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
-  keySphere.addColorStop(0.82, 'rgba(28, 16, 14, 0.14)');
-  keySphere.addColorStop(1, 'rgba(18, 10, 14, 0.28)');
+  keySphere.addColorStop(0, 'rgba(255, 253, 248, 0.28)');
+  keySphere.addColorStop(0.42, 'rgba(255, 255, 255, 0)');
+  keySphere.addColorStop(0.8, 'rgba(30, 18, 16, 0.14)');
+  keySphere.addColorStop(1, 'rgba(18, 10, 14, 0.30)');
   ctx.fillStyle = keySphere;
   ctx.fillRect(-headRx - 4, -headRy - 4, headRx * 2 + 8, headRy * 2 + 8);
 
-  // Subtle forehead gloss sheen
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  // Subtle Nintendo soft-ceramic forehead gloss sheen
+  const foreheadSheen = ctx.createRadialGradient(
+    -headRx * 0.28,
+    -headRy * 0.56,
+    1,
+    -headRx * 0.28,
+    -headRy * 0.56,
+    14
+  );
+  foreheadSheen.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+  foreheadSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = foreheadSheen;
   ctx.beginPath();
-  ctx.ellipse(-headRx * 0.28, -headRy * 0.56, 11, 5.5, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(-headRx * 0.28, -headRy * 0.56, 13, 6.5, -0.35, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle cool sky rim on far right temple
-  const rimGrad = ctx.createLinearGradient(headRx * 0.58, 0, headRx, 0);
+  // Subtle cool sky rim on far right temple for 3D silhouette separation
+  const rimGrad = ctx.createLinearGradient(headRx * 0.54, 0, headRx, 0);
   rimGrad.addColorStop(0, 'rgba(186, 230, 253, 0)');
-  rimGrad.addColorStop(1, 'rgba(186, 230, 253, 0.22)');
+  rimGrad.addColorStop(1, 'rgba(186, 230, 253, 0.28)');
   ctx.fillStyle = rimGrad;
   ctx.fillRect(headRx * 0.4, -headRy, headRx, headRy * 2);
 
@@ -1244,12 +1254,36 @@ export function drawMiiBuddy(
     ctx.fillRect(-headRx, -headRy, headRx * 2, headRy * 2);
   }
 
-  if (blushAmount > 0.02) {
-    ctx.fillStyle = `rgba(244, 114, 132, ${(blushAmount * 0.42).toFixed(3)})`;
+  // Subtle natural cheek warmth + expressive pet blush
+  const baseWarmth = Math.max(0.12, blushAmount * 0.44);
+  const leftCheek = ctx.createRadialGradient(-16, 9, 1, -16, 9, 10);
+  leftCheek.addColorStop(0, `rgba(244, 114, 132, ${baseWarmth.toFixed(3)})`);
+  leftCheek.addColorStop(1, 'rgba(244, 114, 132, 0)');
+  ctx.fillStyle = leftCheek;
+  ctx.beginPath();
+  ctx.ellipse(-16, 9, 10, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const rightCheek = ctx.createRadialGradient(16, 9, 1, 16, 9, 10);
+  rightCheek.addColorStop(0, `rgba(244, 114, 132, ${baseWarmth.toFixed(3)})`);
+  rightCheek.addColorStop(1, 'rgba(244, 114, 132, 0)');
+  ctx.fillStyle = rightCheek;
+  ctx.beginPath();
+  ctx.ellipse(16, 9, 10, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tired dark under-eye rings (Augenringe) when energy < 40 in photo mode too
+  if (usePhotoFace && isTired) {
+    const tiredAlpha = Math.min(0.45, ((40 - energy) / 40) * 0.45);
+    ctx.strokeStyle = `rgba(71, 61, 98, ${tiredAlpha.toFixed(3)})`;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(-16, 9, 9, 5, 0, 0, Math.PI * 2);
-    ctx.ellipse(16, 9, 9, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(-12, -1, 7.5, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(12, -1, 7.5, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
   }
 
   if (usePhotoFace && blinkAmount > 0.05 && !isSleeping) {
@@ -3132,38 +3166,93 @@ export function drawSpeechBubble(
   canvasWidth: number
 ): void {
   ctx.save();
-  ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
-  const metrics = ctx.measureText(text);
-  const padX = 12;
-  const w = Math.min(265, metrics.width + padX * 2);
-  const h = 30;
+  ctx.font = '600 12.5px "Plus Jakarta Sans", system-ui, sans-serif';
+
+  // Clean word-wrapping (max 240px per line, never horizontally squished!)
+  const maxTextW = Math.min(244, canvasWidth - 52);
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width > maxTextW && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+
+  const lineHeight = 16.5;
+  const measuredW = Math.max(...lines.map((l) => ctx.measureText(l).width), 48);
+  const padX = 14;
+  const padY = 9;
+  const w = Math.min(maxTextW + padX * 2, measuredW + padX * 2);
+  const h = lines.length * lineHeight + padY * 2 - 2;
+  const radius = Math.min(14, h / 2);
 
   const clampedX = Math.max(w / 2 + 12, Math.min(canvasWidth - w / 2 - 12, x));
   const clampedY = Math.max(h + 14, y);
+  const left = clampedX - w / 2;
+  const top = clampedY - h;
+  const tailX = Math.max(left + 18, Math.min(left + w - 18, x));
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
-  roundRectPath(ctx, clampedX - w / 2, clampedY - h + 3, w, h, 10);
+  // Pearlescent Nintendo Wii floating bubble with soft ambient shadow
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 6;
+
+  const bubbleGrad = ctx.createLinearGradient(0, top, 0, clampedY);
+  bubbleGrad.addColorStop(0, '#FFFFFF');
+  bubbleGrad.addColorStop(1, '#F2F9FF');
+  ctx.fillStyle = bubbleGrad;
+
+  roundRectPath(ctx, left, top, w, h, radius);
   ctx.fill();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-  ctx.lineWidth = 1.5;
-  roundRectPath(ctx, clampedX - w / 2, clampedY - h, w, h, 10);
+  // Curved organic speech pointer tail
+  ctx.beginPath();
+  ctx.moveTo(tailX - 6.5, clampedY - 2);
+  ctx.quadraticCurveTo(tailX - 1.5, clampedY + 5, tailX, clampedY + 8.5);
+  ctx.quadraticCurveTo(tailX + 2.5, clampedY + 4.5, tailX + 7, clampedY - 2);
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
+
+  // Crisp Wii sky-tinted hairline border
+  ctx.strokeStyle = 'rgba(14, 165, 233, 0.34)';
+  ctx.lineWidth = 1.4;
+  roundRectPath(ctx, left, top, w, h, radius);
   ctx.stroke();
 
-  const tailX = Math.max(clampedX - w / 2 + 16, Math.min(clampedX + w / 2 - 16, x));
+  // Subtle top glossy highlight inside bubble
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(tailX - 5, clampedY - 1);
-  ctx.lineTo(tailX, clampedY + 7);
-  ctx.lineTo(tailX + 6, clampedY - 1);
+  ctx.moveTo(left + radius, top + 1.5);
+  ctx.lineTo(left + w - radius, top + 1.5);
+  ctx.stroke();
+
+  // Re-fill tail interior seamlessly over bottom border
+  ctx.fillStyle = '#F2F9FF';
+  ctx.beginPath();
+  ctx.moveTo(tailX - 5.5, clampedY - 2);
+  ctx.quadraticCurveTo(tailX - 1, clampedY + 4.5, tailX, clampedY + 7.5);
+  ctx.quadraticCurveTo(tailX + 2, clampedY + 4, tailX + 6, clampedY - 2);
   ctx.closePath();
   ctx.fill();
 
+  // Crisp centered multi-line text
   ctx.fillStyle = '#0F172A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, clampedX, clampedY - h / 2 + 0.5, w - padX * 1.3);
+  const startY = top + padY + lineHeight / 2 - 1;
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, clampedX, startY + idx * lineHeight);
+  });
   ctx.restore();
 }
 
