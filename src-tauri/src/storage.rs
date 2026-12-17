@@ -50,7 +50,13 @@ impl SaveStore {
 
         let tmp_path = self.file_path.with_extension("json.tmp");
         fs::write(&tmp_path, serialized)?;
-        fs::rename(&tmp_path, &self.file_path)?;
+        if self.file_path.exists() {
+            let _ = fs::remove_file(&self.file_path);
+        }
+        if fs::rename(&tmp_path, &self.file_path).is_err() {
+            fs::copy(&tmp_path, &self.file_path)?;
+            let _ = fs::remove_file(&tmp_path);
+        }
 
         if let Ok(mut guard) = self.cache.write() {
             *guard = Some(data.clone());

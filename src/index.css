@@ -8,120 +8,115 @@
 
   html,
   body,
-  #root {
+  #app {
     width: 100%;
     height: 100%;
     margin: 0;
     padding: 0;
     background: transparent !important;
-    background-color: transparent !important;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
   }
 }
 
-.font-mono-tabular {
+.tabular-nums {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Classic 2006 Nintendo Wii Mii Channel horizontal pinstripe surface */
-.wii-scanlines {
-  background-color: #d9e3e6;
+/* Classic 2006 Wii horizontal pinstripe porcelain surfaces */
+.wii-panel {
+  background-color: #f4f8fa;
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(116, 137, 144, 0.16) 0px,
-    rgba(116, 137, 144, 0.16) 1px,
+    rgba(126, 148, 158, 0.1) 0px,
+    rgba(126, 148, 158, 0.1) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  border: 2px solid #8ea3ae;
+  box-shadow: 0 12px 28px rgba(15, 29, 38, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.wii-bar {
+  background-color: #dce6ea;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(116, 137, 144, 0.14) 0px,
+    rgba(116, 137, 144, 0.14) 1px,
     transparent 1px,
     transparent 4px
   );
 }
 
-/* Lighter Wii porcelain scanline surface for dialogs & cards */
-.wii-porcelain-scanlines {
-  background-color: #f3f7f9;
-  background-image: repeating-linear-gradient(
-    0deg,
-    rgba(130, 152, 162, 0.1) 0px,
-    rgba(130, 152, 162, 0.1) 1px,
-    transparent 1px,
-    transparent 4px
-  );
+.wii-btn {
+  background: linear-gradient(180deg, #ffffff 0%, #ebf2f5 58%, #dce7ec 100%);
+  border: 1.5px solid #8ba2ae;
+  color: #1e323c;
+  box-shadow: 0 1px 2px rgba(24, 42, 52, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), border-color 110ms ease, background 110ms ease;
 }
 
-/* Luminous Mii Channel studio preview backdrop (soft white-to-mint glow) */
-.wii-stage-bg {
-  background: radial-gradient(
-    circle at 46% 42%,
-    #ffffff 0%,
-    #f6fdfb 54%,
-    #e4f8f2 100%
-  );
+.wii-btn:hover {
+  border-color: #0ea5e9;
+  background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 60%, #e0f2fe 100%);
 }
 
-/* Classic tactile Nintendo Wii range slider */
+.wii-btn:active {
+  transform: scale(0.97);
+}
+
+.wii-btn-active {
+  background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+  border-color: #047857;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.wii-btn-active:hover {
+  background: linear-gradient(180deg, #4ade80 0%, #059669 100%);
+  border-color: #065f46;
+}
+
+.wii-stage {
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #eef8f5 55%, #d6efe7 100%);
+}
+
 .wii-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 9px;
+  height: 8px;
   border-radius: 9999px;
   background: linear-gradient(180deg, #c2cfd4 0%, #dde6e9 100%);
   border: 1.5px solid #85979d;
-  box-shadow: inset 0 1px 2px rgba(34, 52, 58, 0.22);
   cursor: pointer;
 }
 
 .wii-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
-  border: 2.5px solid #007556;
-  background: linear-gradient(180deg, #5ef0c4 0%, #10ba89 55%, #00926b 100%);
-  box-shadow:
-    0 2px 4px rgba(24, 48, 44, 0.28),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
-  transition: transform 120ms ease;
+  border: 2px solid #007556;
+  background: linear-gradient(180deg, #5ef0c4 0%, #059669 100%);
+  box-shadow: 0 1px 3px rgba(15, 35, 30, 0.3);
 }
 
-.wii-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.08);
+.wii-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
 }
 
-.wii-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+.wii-scroll::-webkit-scrollbar-thumb {
+  background: #9db2bc;
   border-radius: 9999px;
-  border: 2.5px solid #007556;
-  background: linear-gradient(180deg, #5ef0c4 0%, #10ba89 55%, #00926b 100%);
-  box-shadow:
-    0 2px 4px rgba(24, 48, 44, 0.28),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
-}
-
-@keyframes wiiSoftFloat {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-2px);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

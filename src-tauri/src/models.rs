@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct FaceCrop {
     pub scale: f64,
     pub offset_x: f64,
@@ -29,8 +29,8 @@ pub struct BuddyProgress {
     pub created_at: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct MiiProfile {
     pub id: String,
     pub name: String,
@@ -84,6 +84,8 @@ pub struct SavedGameData {
     pub muted: bool,
     #[serde(default = "default_true")]
     pub windows_bridge_enabled: bool,
+    #[serde(default)]
+    pub kept_download_paths: Vec<String>,
     #[serde(default)]
     pub last_saved_at: u64,
 }

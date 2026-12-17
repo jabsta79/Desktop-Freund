@@ -3,18 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeskMii — Dein Desktop-Begleiter</title>
+    <title>DeskMii — Dein 3D Desktop-Begleiter</title>
     <meta
       name="description"
-      content="Ein gemütliches Desktop-Tamagotchi im Mii-Stil mit echtem Gesicht zum Füttern, Pflegen und Spielen."
+      content="Ein realistischer 3D-Desktop-Begleiter im Mii-Stil mit PBR-Materialien, Wii-Studio, Pflege und Slapstick-Aktionen."
     />
-    <meta property="og:title" content="DeskMii — Dein Desktop-Begleiter" />
+    <meta property="og:title" content="DeskMii — Dein 3D Desktop-Begleiter" />
     <meta
       property="og:description"
-      content="Ein gemütliches Desktop-Tamagotchi im Mii-Stil mit echtem Gesicht zum Füttern, Pflegen und Spielen."
+      content="Ein realistischer 3D-Desktop-Begleiter im Mii-Stil mit PBR-Materialien, Wii-Studio, Pflege und Slapstick-Aktionen."
     />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,7 +22,7 @@
     />
   </head>
   <body class="overflow-hidden select-none bg-transparent text-slate-900 antialiased">
-    <div id="root" class="bg-transparent"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="app" class="relative w-screen h-screen overflow-hidden bg-transparent"></div>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

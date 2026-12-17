@@ -29,32 +29,46 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          cache-on-failure: true
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
-      - name: Build single portable DeskMii.exe (Rust + Tauri v2)
+      - name: Lint and build 3D frontend
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Build portable DeskMii.exe (Rust + Tauri v2)
         run: npx @tauri-apps/cli@2 build --no-bundle
 
       - name: Prepare standalone DeskMii.exe
         shell: pwsh
         run: |
+          $exe = "src-tauri/target/release/deskmii.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Expected binary not found at $exe"
+          }
           New-Item -ItemType Directory -Force -Path release-out | Out-Null
-          Copy-Item "src-tauri/target/release/deskmii.exe" "release-out/DeskMii.exe"
+          Copy-Item $exe "release-out/DeskMii.exe" -Force
 
       - name: Upload DeskMii.exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: DeskMii-Windows-x64
           path: release-out/DeskMii.exe
+          if-no-files-found: error
 
       - name: Publish latest DeskMii.exe GitHub Release
         uses: softprops/action-gh-release@v2
+        continue-on-error: true
         with:
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
           name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'DeskMii Latest (Windows)' }}
           body: |
-            Einfach **DeskMii.exe** herunterladen und doppelklicken — Frontend, Rust-Backend und transparente Win32-Fenstererkennung sind komplett in dieser einen Datei enthalten.
+            Einfach **DeskMii.exe** herunterladen und doppelklicken — 3D-Frontend, Rust-Backend und transparente Win32-Fenstererkennung sind komplett in dieser einen Datei enthalten.
           files: |
             release-out/DeskMii.exe
+          fail_on_unmatched_files: true
           make_latest: true

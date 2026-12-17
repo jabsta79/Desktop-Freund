@@ -1,4 +1,4 @@
-use crate::models::WindowsBridgePayload;
+use crate::models::{Point2D, WindowsBridgePayload};
 
 pub fn init_platform() {
     #[cfg(windows)]
@@ -7,6 +7,19 @@ pub fn init_platform() {
 
 pub const fn is_native_win32_enabled() -> bool {
     cfg!(windows)
+}
+
+/// Fast global cursor position in WebView DIP coordinates (works even when click-through is ON).
+pub fn capture_cursor_pos(scale_factor: f64, origin_x: i32, origin_y: i32) -> Option<Point2D> {
+    #[cfg(windows)]
+    {
+        win32_impl::cursor_pos(scale_factor.max(0.5), origin_x, origin_y)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (scale_factor, origin_x, origin_y);
+        None
+    }
 }
 
 /// Captures live desktop windows, active foreground app activity, cursor, and taskbar height
@@ -112,7 +125,8 @@ mod win32_impl {
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
         GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, IsZoomed, SM_CXSCREEN, SM_CYSCREEN,
+        IsWindowVisible, IsZoomed, SystemParametersInfoW, SM_CXSCREEN, SM_CYSCREEN,
+        SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
 
     static LAST_TYPING_MS: AtomicI64 = AtomicI64::new(0);
@@ -135,6 +149,19 @@ mod win32_impl {
 
     fn to_dip(px: i32, scale: f64) -> i32 {
         (px as f64 / scale).round() as i32
+    }
+
+    pub fn cursor_pos(scale: f64, origin_x: i32, origin_y: i32) -> Option<Point2D> {
+        let mut pt = POINT::default();
+        unsafe {
+            if GetCursorPos(&mut pt).is_ok() {
+                return Some(Point2D {
+                    x: to_dip(pt.x - origin_x, scale),
+                    y: to_dip(pt.y - origin_y, scale),
+                });
+            }
+        }
+        None
     }
 
     fn check_is_actively_typing() -> bool {
@@ -354,14 +381,35 @@ mod win32_impl {
             };
 
             let tray_class = to_wide_null("Shell_TrayWnd");
-            let taskbar_top = FindWindowW(PCWSTR(tray_class.as_ptr()), PCWSTR::null())
+            let tray_top_raw = FindWindowW(PCWSTR(tray_class.as_ptr()), PCWSTR::null())
                 .ok()
                 .and_then(|h| {
                     let mut r = RECT::default();
-                    GetWindowRect(h, &mut r)
-                        .ok()
-                        .map(|_| to_dip(r.top - origin_y, scale))
-                });
+                    GetWindowRect(h, &mut r).ok().map(|_| r.top)
+                })
+                .filter(|&top| top > origin_y + 200 && top < origin_y + screen_h - 4);
+
+            let work_bottom_raw = {
+                let mut wa = RECT::default();
+                if SystemParametersInfoW(
+                    SPI_GETWORKAREA,
+                    0,
+                    Some((&mut wa as *mut RECT).cast()),
+                    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+                )
+                .is_ok()
+                    && wa.bottom > origin_y + 200
+                    && wa.bottom < origin_y + screen_h - 4
+                {
+                    Some(wa.bottom)
+                } else {
+                    None
+                }
+            };
+
+            let taskbar_top = tray_top_raw
+                .or(work_bottom_raw)
+                .map(|raw_y| to_dip(raw_y - origin_y, scale));
 
             let mut enum_state = EnumState {
                 windows: Vec::new(),
